@@ -221,15 +221,10 @@ Then open <http://localhost:8000/>. This runs the UI only; it does not start or 
 | `index.html` | App shell and shared navigation layout |
 | `styles.css` | Responsive visual system and screen styling |
 | `app.js` | Hash routing, screen rendering, mock data, browser-local interactions |
-| `manus-routes.json` | Static list of frontend page routes |
+| `routes.json` | Static list of frontend page routes |
 | `app.config.ts` | Project branding/configuration metadata |
 | `BulkPool_Navigation_Guide.md` | Detailed screen and transition inventory |
 | `navigation-flowchart.mmd` | Editable Mermaid source for the navigation diagram |
 | `navigation-flowchart.png` | Rendered navigation diagram |
 
-## Integration decisions still to make
-
-The feature brief does not define a backend framework, primary database/schema, API contracts, email/OTP provider, map provider, push provider, Telegram integration, object storage provider, or deployment topology. Select and document these before implementing production integrations. The brief does explicitly call for a PostgreSQL queue for background jobs; it does not specify that PostgreSQL must also be the primary application database.
-
-Before production, define the API/auth/session contract, permissions for pool members and exact location access, file limits/quotas, moderation workflow, retention/deletion and data-export behavior, notification consent, backup restoration procedures, and automated test coverage. Backend rules—especially authorization, validation, and the pre-MOQ delete restriction—must be enforced server-side, regardless of UI controls.
 
