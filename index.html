@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>BulkPool · Demand, together.</title>
+  <meta name="description"
+    content="Pool product demand with people nearby and reach supplier minimum order quantities together.">
+  <meta name="theme-color" content="#172121">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/fonts.css">
+  <link rel="stylesheet" href="vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/extra.css">
+</head>
+
+<body>
+  <a class="skip-link" href="#view">Skip to main content</a>
+  <div class="app-frame">
+    <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+      <a class="brand" href="#home" aria-label="BulkPool home">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="brand-name">bulk<span>pool</span><small>DEMAND, TOGETHER.</small></span>
+      </a>
+      <button class="collapse-btn" type="button" data-action="collapse-sidebar" aria-label="Collapse sidebar"
+        aria-pressed="false"><span data-icon="back"></span></button>
+      <div class="workspace-label">WORKSPACE <span>LIVE</span></div>
+      <nav class="primary-nav" aria-label="Workspace">
+        <a href="#home" data-nav="home"><span class="nav-icon" data-icon="grid"></span>Overview</a>
+        <a href="#map" data-nav="map"><span class="nav-icon" data-icon="map"></span>Demand map</a>
+        <a href="#orders" data-nav="orders"><span class="nav-icon" data-icon="box"></span>Current orders <b
+            class="nav-count" data-count="orders" hidden>0</b></a>
+        <a href="#messages" data-nav="messages"><span class="nav-icon" data-icon="chat"></span>Messages <b
+            class="nav-count alert-count" data-count="unread" hidden>0</b></a>
+      </nav>
+      <div class="nav-divider"></div>
+      <div class="workspace-label">YOUR SPACE</div>
+      <nav class="primary-nav secondary-nav" aria-label="Your space">
+        <a href="#post" data-nav="post"><span class="nav-icon" data-icon="plus"></span>Post a request</a>
+        <a href="#profile" data-nav="profile"><span class="nav-icon" data-icon="user"></span>My profile</a>
+        <a href="#verify" data-nav="verify"><span class="nav-icon" data-icon="shield"></span>Verification</a>
+        <a href="#help" data-nav="help"><span class="nav-icon" data-icon="chat"></span>Get Help / Dispute</a>
+        <a href="#about" data-nav="about"><span class="nav-icon" data-icon="globe"></span>About Us</a>
+        <a href="#settings" data-nav="settings"><span class="nav-icon" data-icon="settings"></span>Settings</a>
+      </nav>
+      <div class="sidebar-bottom">
+        <button class="install-btn" type="button" data-action="install" data-install hidden><span class="nav-icon"
+            data-icon="download"></span>Install app</button>
+        <a class="profile-mini" href="#profile" aria-label="My profile">
+          <span class="avatar avatar-photo" data-mini-avatar></span><span class="mini-id"><strong
+              data-mini-name></strong><small data-mini-sub></small></span>
+        </a>
+      </div>
+    </aside>
+    <div class="drawer-backdrop" id="drawer-backdrop" data-action="close-drawer"></div>
+    <main class="main-column">
+      <header class="topbar">
+        <button class="mobile-menu icon-button" type="button" data-action="menu" aria-label="Open navigation"
+          aria-expanded="false" aria-controls="sidebar"><span data-icon="menu"></span></button>
+        <div class="breadcrumb"><span>Workspace</span><span class="crumb-slash">/</span><strong
+            id="current-crumb">Overview</strong></div>
+        <div class="topbar-tools">
+          <button class="location-pill" type="button" data-action="location" aria-label="Change location"><span
+              class="pin-small" data-icon="pin"></span><span id="location-label">Karachi</span><span class="chevron"
+              data-icon="down"></span></button>
+          <span class="tool-divider"></span>
+          <button class="icon-button notification-button" type="button" data-action="notifications"
+            aria-label="Notifications" aria-haspopup="dialog"><span data-icon="bell"></span><i class="bell-count"
+              hidden>0</i></button>
+        </div>
+      </header>
+      <div class="offline-banner" id="offline-banner" role="status" hidden><span data-icon="wifioff"></span><span>You
+          are offline. Pages you have already opened still work; anything that needs the network will wait.</span></div>
+      <div class="demo-banner" id="demo-banner" hidden><span data-icon="info"></span><span><strong>Sample data.</strong>
+          Pools, orders and messages are demo content saved in this browser. Sign-in, codes and verification need the
+          server.</span><button type="button" data-action="hide-demo" aria-label="Dismiss notice"><span
+            data-icon="x"></span></button></div>
+      <div id="view" class="view" tabindex="-1"></div>
+      <footer class="footer">
+        <div class="footer-main">
+          <div class="footer-brand-block">
+            <span class="footer-brand" aria-label="BulkPool">
+              <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="footer-wordmark">bulk<span>pool</span><small>DEMAND, TOGETHER.</small></span>
+            </span>
+            <p>Small requests become stronger buying power when people pool them together.</p>
+          </div>
+          <div class="footer-promise"><span class="footer-live"><i></i> Workspace</span><strong>Member-led, not
+              automatic.</strong>
+            <p>BulkPool coordinates shared demand. Payments and fulfilment are not part of this app.</p>
+          </div>
+        </div>
+        <div class="footer-bottom"><span>© 2026 BulkPool</span><span>Demand, together.</span><span>No payments are
+            processed here</span></div>
+      </footer>
+    </main>
+    <nav class="mobile-nav" aria-label="Quick navigation">
+      <a href="#home" data-nav="home"><span data-icon="grid"></span><small>Home</small></a>
+      <a href="#map" data-nav="map"><span data-icon="map"></span><small>Map</small></a>
+      <a href="#post" data-nav="post" class="mobile-create" aria-label="Post a request"><span
+          data-icon="plus"></span><small>Post</small></a>
+      <a href="#orders" data-nav="orders"><span data-icon="box"></span><small>Orders</small></a>
+      <a href="#profile" data-nav="profile"><span data-icon="user"></span><small>Profile</small></a>
+    </nav>
+  </div>
+  <div id="modal-root"></div>
+  <div id="toast-root" aria-live="polite"></div>
+  <noscript>
+    <p style="padding:24px;font-family:sans-serif">BulkPool needs JavaScript to run. Please enable it in your browser.
+    </p>
+  </noscript>
+  <script src="vendor/maplibre-gl.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/components.js"></script>
+  <script src="js/geo.js"></script>
+  <script src="js/layout.js"></script>
+  <script src="js/pages/overview.js"></script>
+  <script src="js/pages/map.js"></script>
+  <script src="js/pages/pool.js"></script>
+  <script src="js/pages/post.js"></script>
+  <script src="js/pages/messages.js"></script>
+  <script src="js/pages/account.js"></script>
+  <script src="js/pages/static.js"></script>
+  <script src="js/pages/auth.js"></script>
+  <script src="js/main.js"></script>
+</body>
+
+</html>

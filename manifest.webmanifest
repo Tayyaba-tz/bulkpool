@@ -1,0 +1,41 @@
+{
+  "name": "BulkPool",
+  "short_name": "BulkPool",
+  "description": "Pool product demand with people nearby and reach supplier minimum order quantities together.",
+  "start_url": "./index.html#home",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f5f2",
+  "theme_color": "#172121",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Post a request",
+      "url": "./index.html#post"
+    },
+    {
+      "name": "Demand map",
+      "url": "./index.html#map"
+    }
+  ]
+}
