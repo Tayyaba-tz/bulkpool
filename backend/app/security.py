@@ -1,4 +1,3 @@
-import os
 from datetime import datetime, timedelta, timezone
 import jwt
 from argon2 import PasswordHasher
@@ -6,10 +5,11 @@ from argon2.exceptions import VerifyMismatchError
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
+from .core.config import settings
 from .database import get_db
 from .models import User
 
-SECRET_KEY = os.getenv("SECRET_KEY", "local-development-only-change-me")
+SECRET_KEY = settings.secret_key
 ALGORITHM = "HS256"
 hasher = PasswordHasher()
 bearer = HTTPBearer(auto_error=False)
@@ -24,7 +24,7 @@ def verify_password(password: str, stored_hash: str) -> bool:
         return False
 
 def create_token(user_id: int) -> str:
-    expires = datetime.now(timezone.utc) + timedelta(minutes=int(os.getenv("ACCESS_TOKEN_MINUTES", "60")))
+    expires = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_minutes)
     return jwt.encode({"sub": str(user_id), "exp": expires}, SECRET_KEY, algorithm=ALGORITHM)
 
 def current_user(credentials: HTTPAuthorizationCredentials = Depends(bearer), db: Session = Depends(get_db)):
