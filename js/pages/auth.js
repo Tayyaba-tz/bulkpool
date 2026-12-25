@@ -21,7 +21,7 @@
     if (D.mode() === 'demo' && !text) return `<div class="auth-context">${icon('info')}<span>You are in the local demo. Logging in switches to your own account.</span></div>`;
     return text ? `<div class="auth-context" role="status">${icon('shield')}<span>Log in to ${esc(text)}. Your activity is saved to your account.</span></div>` : '';
   }
-  const demoBlock = () => `<div class="auth-divider"><span>or take a look around</span></div><button class="btn btn-outline full" type="button" id="explore-demo">Explore the local demo</button><p class="auth-fine">No account needed. Sample data stays in this browser.</p><p class="auth-guest"><a href="#home">Continue browsing as a guest</a></p>`;
+  const demoBlock = () => `<div class="auth-divider"><span>or take a look around</span></div><button class="btn btn-outline full" type="button" id="explore-demo">Explore the local demo</button><p class="auth-fine">No account needed. Sample data stays in this browser.</p>`;
   const noServer = () => (BP.hasServer() ? '' : `<p class="auth-hint">${icon('info')}<span>Accounts are not connected to a server yet, so signing in will not work for now. The local demo does.</span></p>`);
   const pw = (id, label, auto) => `<div class="field"><label for="${id}">${label} <abbr title="required">*</abbr></label><div class="pw-wrap"><input id="${id}" type="password" autocomplete="${auto}" required><button class="pw-toggle" type="button" aria-label="Show password" aria-pressed="false" data-toggle="${id}">${icon('eye')}</button></div></div>`;
 
