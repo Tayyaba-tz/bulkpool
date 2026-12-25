@@ -60,6 +60,7 @@ ${tiers.length ? `<div class="tier-table"><h3>Price breaks</h3><table><thead><tr
   function orderMount(v) {
     v.onclick = (e) => {
       const m = e.target.closest('[data-message-organizer]');
+      if (m && D.mode() === 'guest') { BP.requireLogin('message', location.hash); return; }
       if (m) { const p = sel.pool(m.dataset.messageOrganizer); const id = D.organizerConversation(p); BP.go('#messages?chat=' + encodeURIComponent(id)); return; }
       const g = e.target.closest('[data-group]'); if (g) { const p = sel.pool(g.dataset.group); D.ensureGroup(p); }
     };

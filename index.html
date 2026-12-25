@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="css/fonts.css">
   <link rel="stylesheet" href="vendor/maplibre-gl.css">
-  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="css/extra.css">
 </head>
 
@@ -31,25 +31,34 @@
       <nav class="primary-nav" aria-label="Workspace">
         <a href="#home" data-nav="home"><span class="nav-icon" data-icon="grid"></span>Overview</a>
         <a href="#map" data-nav="map"><span class="nav-icon" data-icon="map"></span>Demand map</a>
-        <a href="#orders" data-nav="orders"><span class="nav-icon" data-icon="box"></span>Current orders <b
-            class="nav-count" data-count="orders" hidden>0</b></a>
-        <a href="#messages" data-nav="messages"><span class="nav-icon" data-icon="chat"></span>Messages <b
-            class="nav-count alert-count" data-count="unread" hidden>0</b></a>
+        <a href="#orders" data-nav="orders" data-protected><span class="nav-icon" data-icon="box"></span>Current orders
+          <b class="nav-count" data-count="orders" hidden>0</b></a>
+        <a href="#messages" data-nav="messages" data-protected><span class="nav-icon" data-icon="chat"></span>Messages
+          <b class="nav-count alert-count" data-count="unread" hidden>0</b></a>
       </nav>
       <div class="nav-divider"></div>
       <div class="workspace-label">YOUR SPACE</div>
       <nav class="primary-nav secondary-nav" aria-label="Your space">
-        <a href="#post" data-nav="post"><span class="nav-icon" data-icon="plus"></span>Post a request</a>
-        <a href="#profile" data-nav="profile"><span class="nav-icon" data-icon="user"></span>My profile</a>
-        <a href="#verify" data-nav="verify"><span class="nav-icon" data-icon="shield"></span>Verification</a>
+        <a href="#post" data-nav="post" data-protected><span class="nav-icon" data-icon="plus"></span>Post a request</a>
+        <a href="#profile" data-nav="profile" data-protected><span class="nav-icon" data-icon="user"></span>My
+          profile</a>
+        <a href="#verify" data-nav="verify" data-protected><span class="nav-icon"
+            data-icon="shield"></span>Verification</a>
         <a href="#help" data-nav="help"><span class="nav-icon" data-icon="chat"></span>Get Help / Dispute</a>
         <a href="#about" data-nav="about"><span class="nav-icon" data-icon="globe"></span>About Us</a>
-        <a href="#settings" data-nav="settings"><span class="nav-icon" data-icon="settings"></span>Settings</a>
+        <a href="#settings" data-nav="settings" data-protected><span class="nav-icon"
+            data-icon="settings"></span>Settings</a>
       </nav>
       <div class="sidebar-bottom">
         <button class="install-btn" type="button" data-action="install" data-install hidden><span class="nav-icon"
             data-icon="download"></span>Install app</button>
-        <a class="profile-mini" href="#profile" aria-label="My profile">
+        <div class="guest-card" data-guest-only>
+          <strong>Join BulkPool</strong>
+          <p>Log in to join pools, post requests and keep your activity saved.</p>
+          <a class="btn btn-small btn-primary full" href="#login">Log in</a>
+          <a class="btn btn-small btn-outline full" href="#signup">Create account</a>
+        </div>
+        <a class="profile-mini" href="#profile" aria-label="My profile" data-member-only>
           <span class="avatar avatar-photo" data-mini-avatar></span><span class="mini-id"><strong
               data-mini-name></strong><small data-mini-sub></small></span>
         </a>
@@ -67,17 +76,16 @@
               class="pin-small" data-icon="pin"></span><span id="location-label">Karachi</span><span class="chevron"
               data-icon="down"></span></button>
           <span class="tool-divider"></span>
+          <div class="auth-buttons" data-guest-only><a class="btn btn-small btn-outline" href="#login">Log in</a><a
+              class="btn btn-small btn-primary" href="#signup">Sign up</a></div>
           <button class="icon-button notification-button" type="button" data-action="notifications"
-            aria-label="Notifications" aria-haspopup="dialog"><span data-icon="bell"></span><i class="bell-count"
-              hidden>0</i></button>
+            aria-label="Notifications" aria-haspopup="dialog" data-member-only><span data-icon="bell"></span><i
+              class="bell-count" hidden>0</i></button>
         </div>
       </header>
       <div class="offline-banner" id="offline-banner" role="status" hidden><span data-icon="wifioff"></span><span>You
           are offline. Pages you have already opened still work; anything that needs the network will wait.</span></div>
-      <div class="demo-banner" id="demo-banner" hidden><span data-icon="info"></span><span><strong>Sample data.</strong>
-          Pools, orders and messages are demo content saved in this browser. Sign-in, codes and verification need the
-          server.</span><button type="button" data-action="hide-demo" aria-label="Dismiss notice"><span
-            data-icon="x"></span></button></div>
+      <div class="demo-banner" id="mode-banner" role="status" hidden></div>
       <div id="view" class="view" tabindex="-1"></div>
       <footer class="footer">
         <div class="footer-main">
@@ -103,7 +111,8 @@
       <a href="#post" data-nav="post" class="mobile-create" aria-label="Post a request"><span
           data-icon="plus"></span><small>Post</small></a>
       <a href="#orders" data-nav="orders"><span data-icon="box"></span><small>Orders</small></a>
-      <a href="#profile" data-nav="profile"><span data-icon="user"></span><small>Profile</small></a>
+      <a href="#profile" data-nav="profile" data-member-only><span data-icon="user"></span><small>Profile</small></a>
+      <a href="#login" data-nav="login" data-guest-only><span data-icon="user"></span><small>Log in</small></a>
     </nav>
   </div>
   <div id="modal-root"></div>

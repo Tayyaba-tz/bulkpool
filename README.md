@@ -12,18 +12,26 @@ python3 -m http.server 8765      # or: npx serve .
 
 `localhost` and HTTPS are needed for the service worker (offline mode), camera and geolocation. Opening `ui/index.html` directly from disk also works, without those three features.
 
-## Two modes
+## Three ways to use it
 
-**Demo mode (default).** `apiBase` in `ui/js/config.js` is empty. Pools, orders, messages, profile and settings are sample data saved in this browser (`localStorage`, keys start with `bp:`). Use *Settings, Reset sample data* to start over.
-Anything that genuinely needs a server **does not pretend to work**: sign in, sign up, one-time codes, password reset, phone verification and account deletion show a clear "server not connected" message and change nothing. Messages are labelled "Saved on this device, not delivered".
+BulkPool opens straight to Overview. **Nobody has to log in to look around.**
 
-**Live mode.** Set `apiBase` (for example `https://api.example.com/v1`). The app then reads and writes everything through the REST API below, stores the session token, and redirects to the login page on a 401.
+| Mode | How you get there | What it can do |
+|---|---|---|
+| **Guest** | Just open the app | Browse pools, the map, pool details, About and the FAQ. Read-only. |
+| **Demo** | "Explore the local demo" on the login page, or the link `#demo` | The complete app on sample data (join pools, post, message, delete orders, edit profile). Everything is saved only in this browser, under its own `bp:demo:` storage prefix, and never touches the server. "Exit demo" returns to guest browsing. |
+| **Member** | Log in or create an account (needs the server) | Everything above, saved to your account through the REST API. |
+
+**Login is asked for only when it is needed.** Joining a pool, posting or editing a request, messages, orders, profile, verification and settings need an account (or the demo). If a guest tries one of these they land on the login page with a short reason ("Log in to join Mechanical Keyboards"), and after logging in or entering the demo they are sent back to what they were doing. Protected links show a small lock in the sidebar while logged out.
+
+**Without a server** (`apiBase` empty, the current state) guests see the bundled sample pools, read-only. Log in, sign up, one-time codes, password reset, phone verification and account deletion cannot work yet, so they say so plainly and change nothing. The login page offers the demo as the way to try the full app.
+**With a server** guests see public pools from `GET /pools`, and members' data comes from the API.
 
 ## Configuration (`ui/js/config.js`)
 
 | Key | Purpose |
 |---|---|
-| `apiBase` | Backend base URL. Empty means demo mode. |
+| `apiBase` | Backend base URL. Empty means no server: guests see sample pools and only the local demo can be used interactively. |
 | `geocoder.provider / apiKey` | With a Geoapify key, address suggestions appear while typing. Without one the app uses public Nominatim, which forbids type-ahead, so suggestions appear on Search/Enter (rate limited to 1 request per second and cached). |
 | `mapStyle` | Vector basemap style URL. Default is OpenFreeMap (no key). If it cannot load, the map falls back to a plain background and still shows markers. |
 | `defaultLocation` | Starting area. The user's choice is remembered. |
@@ -53,11 +61,13 @@ Scripts are classic (non-module) files loaded in order, so the app still opens f
 
 ## Routes
 
-`#home`, `#map` (`?pool=ID`), `#orders`, `#order?id=ID`, `#participate?id=ID`, `#messages` (`?chat=ID`), `#post` (`?edit=ID`), `#profile`, `#verify`, `#help`, `#settings`, `#about`, `#login`, `#signup`. Unknown routes show a 404 page. Login and sign up render without the app shell.
+Public: `#home`, `#map` (`?pool=ID`), `#order?id=ID`, `#about`, `#help`, `#login`, `#signup`, `#forgot`, `#demo`.
+Needs an account or the demo: `#participate?id=ID`, `#post` (`?edit=ID`), `#messages` (`?chat=ID`), `#orders`, `#profile`, `#verify`, `#settings`.
+Login, sign up and forgot password render as standalone pages without the app shell and accept `?next=#route&reason=...`. Unknown routes show a 404 page.
 
 ## Backend contract (live mode)
 
-All requests send `Authorization: Bearer <token>`. Errors should return `{ "detail": "message" }` (a string) so the message is shown to the user.
+`GET /pools` must be callable **without** a token (it feeds guest browsing). All other requests send `Authorization: Bearer <token>`. Errors should return `{ "detail": "message" }` (a string) so the message is shown to the user.
 
 | Method and path | Body or response |
 |---|---|
@@ -90,15 +100,16 @@ MapLibre GL JS with clustered GeoJSON, pill markers per pool (colour shows Open,
 
 ## Accessibility and responsive behaviour
 
-Skip link, visible focus rings, labelled form fields with inline errors tied by `aria-describedby`, live regions for status messages, focus-trapped modals that close on Escape and return focus, keyboard-operable suggestion lists, reduced-motion support and 44px touch targets. An axe-core WCAG 2.0 A/AA scan reports no violations on the 14 routes in demo mode. Layouts were checked at 1440, 820 and 390 px wide.
+Skip link, visible focus rings, labelled form fields with inline errors tied by `aria-describedby`, live regions for status messages, focus-trapped modals that close on Escape and return focus, keyboard-operable suggestion lists, reduced-motion support and 44px touch targets. An axe-core WCAG 2.0 A/AA scan reports no violations on the app screens and on the guest, login, signup and forgot-password pages. Layouts were checked at 1440, 820 and 390 px wide.
 
 ## Tests
 
 ```bash
 pip install playwright && playwright install chromium
 cd ui && python3 -m http.server 8765 &
-python3 tests/e2e_demo_mode.py          # 74 checks: filters, join, delete order, post, map, messages, profile, auth honesty...
-python3 tests/e2e_live_mode_mocked.py   # live-mode adapter against a mocked API
+python3 tests/e2e_demo_mode.py          # 71 checks: the full app in the local demo
+python3 tests/e2e_guest_and_auth.py     # 51 checks: guest browsing, gated actions, login/signup/forgot, demo isolation
+python3 tests/e2e_live_mode_mocked.py   # live-mode adapter against a mocked API (guest, login, next redirect, expiry)
 ```
 
 ## Known limits

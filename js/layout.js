@@ -6,9 +6,16 @@
   BP.actions = BP.actions || {};
   BP.registerPage = (name, def) => { pages[name] = def; };
 
-  const ALIAS = { home: 'home', overview: 'home', messages: 'messages', orders: 'orders', order: 'order', participate: 'participate', map: 'map', about: 'about', profile: 'profile', post: 'post', login: 'login', signup: 'signup', register: 'signup', help: 'help', dispute: 'help', verify: 'verify', settings: 'settings' };
-  const CRUMB = { home: 'Overview', messages: 'Messages', orders: 'Current orders', order: 'Order info', participate: 'Participate', map: 'Demand map', about: 'About us', profile: 'My profile', post: 'Post a request', login: 'Log in', signup: 'Create account', help: 'Get Help / Dispute', verify: 'Verification', settings: 'Settings', notfound: 'Page not found' };
-  const PUBLIC = ['login', 'signup', 'about', 'notfound'];
+  const ALIAS = { home: 'home', overview: 'home', messages: 'messages', orders: 'orders', order: 'order', participate: 'participate', map: 'map', about: 'about', profile: 'profile', post: 'post', login: 'login', signup: 'signup', register: 'signup', forgot: 'forgot', 'forgot-password': 'forgot', demo: 'demo', help: 'help', dispute: 'help', verify: 'verify', settings: 'settings' };
+  const CRUMB = { home: 'Overview', messages: 'Messages', orders: 'Current orders', order: 'Order info', participate: 'Participate', map: 'Demand map', about: 'About us', profile: 'My profile', post: 'Post a request', login: 'Log in', signup: 'Create account', forgot: 'Reset password', demo: 'Local demo', help: 'Get Help / Dispute', verify: 'Verification', settings: 'Settings', notfound: 'Page not found' };
+  /* Browsing is open to everyone. These screens save or reveal personal data, so they need an account (or the local demo). */
+  const PROTECTED = ['participate', 'post', 'messages', 'orders', 'profile', 'verify', 'settings'];
+  const AUTH_PAGES = ['login', 'signup', 'forgot'];
+  const REASONS = { participate: 'join a pool', post: 'post a request', messages: 'read and send messages', orders: 'see your orders', profile: 'manage your profile', verify: 'verify your account', settings: 'change your settings', message: 'message the organizer', report: 'send a report', expired: 'continue' };
+  BP.reasonText = (r) => REASONS[r] || '';
+  BP.safeNext = (n) => { if (typeof n === 'string' && /^#[a-z-]+(\?[\w=&%.:\-]*)?$/i.test(n)) { const k = n.slice(1).split('?')[0].toLowerCase(); if (ALIAS[k] && !AUTH_PAGES.includes(ALIAS[k]) && ALIAS[k] !== 'demo') return n; } return '#home'; };
+  BP.loginHref = (hash = location.hash, reason) => { const k = (hash.slice(1).split('?')[0] || '').toLowerCase(); const q = new URLSearchParams({ next: hash, reason: reason || ALIAS[k] || '' }); return '#login?' + q.toString(); };
+  BP.requireLogin = (reason, next = location.hash) => { location.hash = BP.loginHref(next, reason); };
   BP.parseRoute = () => {
     const raw = location.hash.slice(1); const [path, qs] = raw.split('?'); const key = (path || 'home').toLowerCase();
     const name = ALIAS[key] || 'notfound';
@@ -21,8 +28,11 @@
   let current = null, renderToken = 0;
   BP.render = async function (opts = {}) {
     const route = BP.parseRoute(), view = $('#view'); const my = ++renderToken;
-    if (!D.isLoggedIn() && !PUBLIC.includes(route.name)) { location.replace('#login'); return; }
-    const page = pages[route.name]; const auth = route.name === 'login' || route.name === 'signup';
+    if (route.name === 'demo') { D.startDemo(); location.replace(BP.safeNext(route.params.get('next'))); return; }
+    const mode = D.mode();
+    if (mode === 'guest' && PROTECTED.includes(route.name)) { location.replace(BP.loginHref(location.hash)); return; }
+    if (mode === 'member' && AUTH_PAGES.includes(route.name)) { location.replace(BP.safeNext(route.params.get('next'))); return; }
+    const page = pages[route.name]; const auth = AUTH_PAGES.includes(route.name);
     document.body.classList.toggle('auth-mode', auth); closeDrawer(true);
     if (current && current.page.destroy) { try { current.page.destroy(); } catch (e) { console.error(e); } }
     current = { page, route };
@@ -54,7 +64,16 @@
     const loc = $('#location-label'); if (loc) loc.textContent = S.location.short;
     $$('[data-mini-name]').forEach((n) => (n.textContent = me.name)); $$('[data-mini-sub]').forEach((n) => (n.textContent = `Member · ${String(me.location || '').split(',')[0] || S.location.short}`));
     $$('[data-mini-avatar]').forEach((n) => { n.innerHTML = me.avatar ? '' : esc(U.initials(me.name)); n.style.backgroundImage = me.avatar ? `url('${me.avatar}')` : ''; n.style.backgroundSize = 'cover'; });
-    const demo = $('#demo-banner'); if (demo) demo.hidden = BP.isLive() || !!U.read('bp:demoBannerHidden') || document.body.classList.contains('auth-mode');
+    const m = D.mode(); document.body.dataset.mode = m;
+    $$('[data-guest-only]').forEach((n) => (n.hidden = m !== 'guest')); $$('[data-member-only]').forEach((n) => (n.hidden = m === 'guest'));
+    const bar = $('#mode-banner');
+    if (bar) {
+      const authPage = document.body.classList.contains('auth-mode'); let html = '';
+      if (m === 'demo') html = `<span data-icon="info"></span><span><strong>Local demo.</strong> Sample data is saved only in this browser. Nothing is sent to a server.</span><span class="banner-actions"><a class="btn btn-small btn-outline" href="#login">Log in</a><button class="btn btn-small btn-outline" type="button" data-action="exit-demo">Exit demo</button></span>`;
+      else if (m === 'guest' && !BP.hasServer() && !U.read('bp:guestBannerHidden')) html = `<span data-icon="info"></span><span><strong>You are browsing sample pools.</strong> Log in or create an account to join a pool, post a request and keep your activity saved.</span><span class="banner-actions"><a class="btn btn-small btn-primary" href="#login">Log in</a><button class="icon-btn" type="button" data-action="hide-guest-banner" aria-label="Dismiss notice"><span data-icon="x"></span></button></span>`;
+      if (bar.dataset.html !== html) { bar.dataset.html = html; bar.innerHTML = html; bar.querySelectorAll('[data-icon]').forEach((n) => (n.innerHTML = U.icon(n.dataset.icon))); }
+      bar.hidden = !html || authPage; bar.dataset.kind = m;
+    }
   }
   BP.updateChrome = updateChrome;
   BP.on('change', () => updateChrome()); BP.on('location', () => updateChrome()); BP.on('session', () => updateChrome());
@@ -121,7 +140,8 @@
     notifications: () => BP.openNotifications(),
     install: () => BP.install(),
     retry: () => BP.render({ keepScroll: true }),
-    'hide-demo': () => { U.write('bp:demoBannerHidden', true); updateChrome(); }
+    'hide-guest-banner': () => { U.write('bp:guestBannerHidden', true); updateChrome(); },
+    'exit-demo': async () => { await D.logout(); ui.toast('You left the local demo.'); BP.go('#home'); }
   });
   document.addEventListener('click', (e) => {
     const t = e.target.closest('[data-action]'); if (!t) return;
@@ -136,6 +156,7 @@
     $$('#sidebar [data-nav], .mobile-nav [data-nav]').forEach((a) => { const label = (a.dataset.label || a.textContent.replace(/\d+\s*$/, '')).trim(); a.dataset.label = label; });
     if (U.read('bp:sidebarCollapsed')) document.body.classList.add('sidebar-collapsed');
     const cb = $('[data-action="collapse-sidebar"]'); if (cb) { const on = document.body.classList.contains('sidebar-collapsed'); cb.setAttribute('aria-pressed', on); cb.setAttribute('aria-label', on ? 'Expand sidebar' : 'Collapse sidebar'); }
+    $$('[data-protected]').forEach((a) => { if (!a.querySelector('.nav-lock')) a.insertAdjacentHTML('beforeend', '<i class="nav-lock" data-guest-only aria-hidden="true"></i><span class="sr-only" data-guest-only> (log in required)</span>'); });
     setOnline();
   };
 })();

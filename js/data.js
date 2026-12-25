@@ -19,13 +19,16 @@
     constructor(msg, status, code) { super(msg); this.name = 'ApiError'; this.status = status; this.code = code || 'api'; }
   }
   BP.NotConnectedError = NotConnectedError; BP.ApiError = ApiError;
-  const live = () => !!CFG.apiBase;
-  BP.isLive = live;
+  /* Three modes: 'guest' (browsing without an account), 'demo' (local sandbox with sample data) and
+     'member' (signed in, everything goes through the server). */
+  const server = () => !!CFG.apiBase;
+  const live = () => server() && S.mode === 'member';
+  BP.isLive = live; BP.hasServer = server;
 
   /* ---------- REST client (live mode) ---------- */
   const api = (BP.api = {
     async request(method, path, body, opts = {}) {
-      if (!live()) throw new NotConnectedError('This action');
+      if (!server()) throw new NotConnectedError('This action');
       const headers = { Accept: 'application/json' };
       const tok = S.session && S.session.token;
       if (tok) headers.Authorization = 'Bearer ' + tok;
@@ -36,7 +39,7 @@
       catch (e) { if (e.name === 'AbortError') throw e; throw new ApiError('Could not reach the server. Check your connection and try again.', 0, 'network'); }
       let data = null; try { data = res.status === 204 ? null : await res.json(); } catch { /* empty body */ }
       if (!res.ok) {
-        if (res.status === 401 && S.session && !opts.noAuthRedirect) { S.session = null; U.remove(K('session')); BP.emit('session'); location.hash = '#login'; }
+        if (res.status === 401 && S.session && S.session.token && !opts.noAuthRedirect) { S.session = null; U.remove(K('session')); syncMode(); BP.emit('session'); location.hash = '#login?reason=expired'; }
         throw new ApiError((data && (data.detail && (typeof data.detail === 'string' ? data.detail : data.detail[0]?.msg) || data.message)) || `Request failed (${res.status}).`, res.status, data && data.code);
       }
       return data;
@@ -81,34 +84,49 @@
   const defaultSettings = () => ({ milestones: true, buyerMessages: true, sellerMessages: true, publicPosts: true });
 
   /* ---------- state ---------- */
-  const S = (BP.state = { session: null, profile: null, settings: null, pools: [], memberships: [], conversations: [], chats: {}, convMeta: {}, notifRead: [], location: null, disputes: [], ready: false, loadError: null });
-  const persistKeys = ['profile', 'settings', 'pools', 'memberships', 'conversations', 'chats', 'convMeta', 'notifRead', 'location', 'disputes'];
-  function persist(keys = persistKeys) { if (live()) { U.write(K('location'), S.location); U.write(K('notifRead'), S.notifRead); return; } keys.forEach((k) => U.write(K(k), S[k])); }
+  const S = (BP.state = { mode: 'guest', session: null, profile: null, settings: null, pools: [], memberships: [], conversations: [], chats: {}, convMeta: {}, notifRead: [], location: null, disputes: [], ready: false, loadError: null });
+  const persistKeys = ['profile', 'settings', 'pools', 'memberships', 'conversations', 'chats', 'convMeta', 'notifRead', 'disputes'];
+  const DK = (n) => 'bp:demo:' + n;   /* demo sandbox data lives under its own prefix, apart from any account */
+  function syncMode() { S.mode = S.session && S.session.demo ? 'demo' : S.session && S.session.token ? 'member' : 'guest'; document.body && (document.body.dataset.mode = S.mode); }
+  function persist(keys = persistKeys) {
+    U.write(K('location'), S.location);
+    if (S.mode === 'demo') keys.forEach((k) => { if (k !== 'location') U.write(DK(k), S[k]); });
+    else if (S.mode === 'member') U.write(K('notifRead'), S.notifRead);
+  }
 
   function applySeedDeadlines() { S.pools.forEach((p) => { if (p.seedDays != null) p.deadlineDate = U.isoDate(U.addDays(p.seedDays)); }); }
   function loadDemo() {
-    const has = U.read(K('pools'));
-    S.pools = has || seedPools(); S.memberships = U.read(K('memberships')) || seedMemberships();
-    S.conversations = U.read(K('conversations')) || seedConversations(); S.chats = U.read(K('chats')) || seedChats();
-    S.convMeta = U.read(K('convMeta')) || { member: { unread: 1 } };
-    S.profile = U.read(K('profile')) || defaultProfile(); S.settings = U.read(K('settings')) || defaultSettings();
-    S.disputes = U.read(K('disputes')) || []; applySeedDeadlines();
+    const has = U.read(DK('pools'));
+    S.pools = has || seedPools(); S.memberships = U.read(DK('memberships')) || seedMemberships();
+    S.conversations = U.read(DK('conversations')) || seedConversations(); S.chats = U.read(DK('chats')) || seedChats();
+    S.convMeta = U.read(DK('convMeta')) || { member: { unread: 1 } };
+    S.profile = U.read(DK('profile')) || defaultProfile(); S.settings = U.read(DK('settings')) || defaultSettings();
+    S.disputes = U.read(DK('disputes')) || []; S.notifRead = U.read(DK('notifRead')) || []; applySeedDeadlines(); S.loadError = null;
     if (!has) persist();
+  }
+  /* Guests browse public pools: from the server when one is configured, otherwise the bundled sample pools (read-only, never saved). */
+  async function loadGuest() {
+    S.profile = null; S.settings = defaultSettings(); S.memberships = []; S.conversations = []; S.chats = {}; S.convMeta = {}; S.disputes = []; S.notifRead = []; S.loadError = null;
+    if (server()) {
+      try { const r = await api.request('GET', '/pools', undefined, { noAuthRedirect: true }); S.pools = (r.items || r).map(normalizePool); }
+      catch (e) { S.pools = []; S.loadError = e; }
+    } else {
+      S.pools = seedPools().map((p) => (p.ownerId === 'me' ? { ...p, owner: 'Noor H.', ownerId: 'u-noor', members: 6 } : p)); applySeedDeadlines();
+    }
   }
   BP.data = {};
   const D = BP.data;
 
+  D.mode = () => S.mode;
+  D.canAct = () => S.mode !== 'guest';
   D.init = async function () {
-    S.notifRead = U.read(K('notifRead')) || [];
     S.location = U.read(K('location')) || { ...CFG.defaultLocation };
-    S.session = U.read(K('session'));
-    if (live()) {
-      if (S.session && S.session.token) { try { await D.refresh(); } catch (e) { S.loadError = e; } }
-      else { S.profile = defaultProfile(); S.settings = defaultSettings(); }
-    } else {
-      if (!S.session && !U.read(K('loggedOut'))) { S.session = { demo: true }; U.write(K('session'), S.session); }
-      loadDemo();
-    }
+    S.session = U.read(K('session')); U.remove(K('loggedOut'));
+    if (S.session && S.session.token && !server()) S.session = null;       /* a saved token is useless without a server */
+    syncMode();
+    if (S.mode === 'demo') loadDemo();
+    else if (S.mode === 'member') { S.notifRead = U.read(K('notifRead')) || []; try { await D.refresh(); } catch (e) { S.loadError = e; if (!S.session) { syncMode(); await loadGuest(); } } }
+    else await loadGuest();
     S.ready = true;
   };
 
@@ -125,9 +143,9 @@
 
   /* ---------- selectors ---------- */
   const sel = (BP.sel = {});
-  sel.me = () => S.profile || defaultProfile();
+  sel.me = () => S.profile || { id: 'guest', name: 'Guest', email: '', phone: '', location: '', bio: '', avatar: '', emailVerified: false, phoneVerified: false, memberSince: '' };
   sel.pool = (id) => S.pools.find((p) => p.id === id);
-  sel.isMine = (p) => !!p && (p.ownerId === 'me' || p.ownerId === (S.profile && S.profile.id));
+  sel.isMine = (p) => !!p && S.mode !== 'guest' && !!S.profile && (p.ownerId === 'me' || p.ownerId === S.profile.id);
   sel.remaining = (p) => Math.max(0, p.goal - p.qty);
   sel.pct = (p) => U.pct(p.qty, p.goal);
   sel.status = (p) => {
@@ -209,6 +227,7 @@
 
   /* ---------- mutations ---------- */
   const changed = (keys) => { persist(keys); BP.emit('change'); };
+  function authRequired(what) { const e = new Error(`Log in to ${what || 'continue'}.`); e.code = 'auth_required'; return e; }
   function validationError(msg) { const e = new Error(msg); e.code = 'validation'; return e; }
   const nextRef = () => 'ORD-' + String(Math.floor(Math.random() * 9000) + 1000);
   function ensureGroup(p) {
@@ -220,6 +239,7 @@
   function logEvent(p, title, detail) { p.log = p.log || []; p.log.push({ title, detail, at: NOW() }); if (p.qty >= p.goal && !p.metAt) { p.metAt = NOW(); } }
 
   D.joinPool = async function (poolId, qty, note = '') {
+    if (S.mode === 'guest') throw authRequired('join a pool');
     const n = Number(qty);
     if (!Number.isInteger(n) || n < 1 || n > 100000) throw validationError('Enter a whole number of units between 1 and 100,000.');
     const p = sel.pool(poolId); if (!p) throw validationError('This pool could not be found.');
@@ -233,6 +253,7 @@
     return { pool: p, membership: m, updated };
   };
   D.leavePool = async function (poolId) {
+    if (S.mode === 'guest') throw authRequired('manage your orders');
     const p = sel.pool(poolId), m = sel.membership(poolId); if (!p || !m) throw validationError('This order could not be found.');
     if (p.qty >= p.goal) throw validationError('This pool has reached its MOQ, so the order can no longer be deleted here.');
     if (live()) { await api.request('DELETE', `/pools/${encodeURIComponent(poolId)}/membership`); await D.refresh(); return; }
@@ -240,6 +261,7 @@
     S.memberships = S.memberships.filter((x) => x.poolId !== poolId); changed();
   };
   D.savePool = async function (payload, editId) {
+    if (S.mode === 'guest') throw authRequired('post a request');
     const base = { name: payload.name.trim(), description: payload.description.trim(), subtitle: payload.description.trim().split(/(?<=[.!?])\s/)[0].slice(0, 90), link: payload.link || '', cat: payload.cat, qty: payload.qty, moqRange: payload.moqRange, goal: payload.goal, tiers: payload.tiers, locationLabel: payload.locationLabel, city: payload.city || payload.locationLabel.split(',')[0].trim(), lat: payload.lat, lng: payload.lng, deadlineDate: payload.deadlineDate, tracking: payload.tracking };
     if (live()) {
       const fd = new FormData(); fd.append('data', JSON.stringify(base)); (payload.files || []).forEach((f) => fd.append('files', f, f.name));
@@ -264,6 +286,7 @@
     S.chats[id] = (res.items || res).map((m) => ({ id: String(m.id), text: m.text, mine: !!m.mine, at: Date.parse(m.createdAt || m.at) || NOW(), state: 'sent' })); S.chats[id].__loaded = true; BP.emit('change');
   };
   D.sendMessage = async (convId, text) => {
+    if (S.mode === 'guest') throw authRequired('send messages');
     const t = String(text || '').trim(); if (!t) throw validationError('Write a message first.'); if (t.length > 2000) throw validationError('Messages can be up to 2,000 characters.');
     const msg = { id: U.uid('m'), text: t, mine: true, at: NOW(), state: live() ? 'sending' : 'local' };
     S.chats[convId] = S.chats[convId] || []; S.chats[convId].push(msg); BP.emit('change');
@@ -288,37 +311,47 @@
   D.setLocation = (loc) => { S.location = { label: loc.label, short: loc.short || String(loc.label).split(',')[0], lat: loc.lat, lng: loc.lng }; persist(['location']); BP.emit('location'); BP.emit('change'); };
 
   D.saveProfile = async (patch) => {
+    if (S.mode === 'guest') throw authRequired('edit your profile');
     if (live()) { const me = await api.request('PATCH', '/me', patch); S.profile = { ...S.profile, ...me }; BP.emit('change'); return S.profile; }
     S.profile = { ...S.profile, ...patch }; changed(['profile']); return S.profile;
   };
   D.saveSettings = async (settings) => {
+    if (S.mode === 'guest') throw authRequired('change settings');
     if (live()) { await api.request('PUT', '/me/settings', settings); S.settings = { ...settings }; BP.emit('change'); return; }
     S.settings = { ...settings }; changed(['settings']);
   };
   D.submitDispute = async (d) => {
+    if (S.mode === 'guest') throw authRequired('send a report');
     const ticket = { id: U.uid('case'), ...d, createdAt: NOW(), status: live() ? 'Submitted' : 'Saved on this device only' };
     if (live()) { const r = await api.request('POST', '/support/disputes', d); ticket.id = String((r && r.id) || ticket.id); }
     S.disputes.unshift(ticket); changed(['disputes']); return ticket;
   };
 
   /* ---------- auth and verification (server required) ---------- */
-  const setSession = (res) => { S.session = { token: res.token, user: res.user }; U.write(K('session'), S.session); U.remove(K('loggedOut')); if (res.user) S.profile = { ...defaultProfile(), ...res.user }; BP.emit('session'); };
-  D.login = async (email, password) => { if (!live()) throw new NotConnectedError('Signing in'); const r = await api.request('POST', '/auth/login', { email, password }, { noAuthRedirect: true }); setSession(r); await D.refresh(); };
-  D.signup = async (name, email, password) => { if (!live()) throw new NotConnectedError('Creating an account'); const r = await api.request('POST', '/auth/signup', { name, email, password }, { noAuthRedirect: true }); setSession(r); await D.refresh(); };
-  D.requestOtp = async (email) => { if (!live()) throw new NotConnectedError('Sending a one-time code'); return api.request('POST', '/auth/otp/request', { email }, { noAuthRedirect: true }); };
-  D.verifyOtp = async (email, code) => { if (!live()) throw new NotConnectedError('Checking a one-time code'); const r = await api.request('POST', '/auth/otp/verify', { email, code }, { noAuthRedirect: true }); setSession(r); await D.refresh(); };
-  D.requestReset = async (email) => { if (!live()) throw new NotConnectedError('Password reset'); return api.request('POST', '/auth/password/reset', { email }, { noAuthRedirect: true }); };
-  D.startDemo = () => { if (live()) return; S.session = { demo: true }; U.write(K('session'), S.session); U.remove(K('loggedOut')); loadDemo(); BP.emit('session'); BP.emit('change'); };
+  const setSession = async (res) => {
+    S.session = { token: res.token, user: res.user }; U.write(K('session'), S.session); syncMode();
+    if (res.user) S.profile = { ...defaultProfile(), ...res.user };
+    S.notifRead = U.read(K('notifRead')) || []; BP.emit('session');
+    await D.refresh();
+  };
+  D.login = async (email, password) => { if (!server()) throw new NotConnectedError('Signing in'); await setSession(await api.request('POST', '/auth/login', { email, password }, { noAuthRedirect: true })); };
+  D.signup = async (name, email, password) => { if (!server()) throw new NotConnectedError('Creating an account'); await setSession(await api.request('POST', '/auth/signup', { name, email, password }, { noAuthRedirect: true })); };
+  D.requestOtp = async (email) => { if (!server()) throw new NotConnectedError('Sending a one-time code'); return api.request('POST', '/auth/otp/request', { email }, { noAuthRedirect: true }); };
+  D.verifyOtp = async (email, code) => { if (!server()) throw new NotConnectedError('Checking a one-time code'); await setSession(await api.request('POST', '/auth/otp/verify', { email, code }, { noAuthRedirect: true })); };
+  D.requestReset = async (email) => { if (!server()) throw new NotConnectedError('Password reset'); return api.request('POST', '/auth/password/reset', { email }, { noAuthRedirect: true }); };
+  /* The local demo: a self-contained sandbox with sample data. It never talks to the server. */
+  D.startDemo = () => { S.session = { demo: true }; U.write(K('session'), S.session); syncMode(); loadDemo(); BP.emit('session'); BP.emit('change'); };
+  const toGuest = async () => { S.session = null; U.remove(K('session')); syncMode(); await loadGuest(); BP.emit('session'); BP.emit('change'); };
   D.logout = async () => {
-    if (live()) { try { await api.request('POST', '/auth/logout', undefined, { noAuthRedirect: true }); } catch { /* clear locally anyway */ } }
-    S.session = null; U.remove(K('session')); U.write(K('loggedOut'), true); BP.emit('session');
+    if (S.mode === 'member') { try { await api.request('POST', '/auth/logout', undefined, { noAuthRedirect: true }); } catch { /* clear locally anyway */ } }
+    await toGuest();
   };
   D.deleteAccount = async () => {
     if (!live()) throw new NotConnectedError('Deleting your account');
-    await api.request('DELETE', '/me'); S.session = null; U.remove(K('session')); persistKeys.forEach((k) => U.remove(K(k))); BP.emit('session');
+    await api.request('DELETE', '/me'); U.remove(K('notifRead')); await toGuest();
   };
   D.sendPhoneCode = async (phone) => { if (!live()) throw new NotConnectedError('Phone verification'); return api.request('POST', '/me/verification/phone', { phone }); };
   D.confirmPhone = async (code) => { if (!live()) throw new NotConnectedError('Phone verification'); const r = await api.request('POST', '/me/verification/phone/confirm', { code }); S.profile.phoneVerified = true; if (r && r.phone) S.profile.phone = r.phone; BP.emit('change'); return r; };
-  D.resetDemo = () => { Object.keys(localStorage).filter((k) => k.startsWith('bp:') && k !== K('session')).forEach((k) => localStorage.removeItem(k)); S.notifRead = []; S.location = { ...CFG.defaultLocation }; loadDemo(); BP.emit('location'); BP.emit('change'); };
-  D.isLoggedIn = () => !!S.session && (live() ? !!S.session.token : true);
+  D.resetDemo = () => { Object.keys(localStorage).filter((k) => k.startsWith('bp:demo:')).forEach((k) => localStorage.removeItem(k)); S.location = { ...CFG.defaultLocation }; loadDemo(); BP.emit('location'); BP.emit('change'); };
+  D.isLoggedIn = D.canAct;
 })();
