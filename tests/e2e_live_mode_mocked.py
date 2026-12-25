@@ -2,7 +2,7 @@
 import json, re, os
 from playwright.sync_api import sync_playwright
 BASE='http://localhost:8765/index.html'; API='http://api.test/v1'
-cfg=open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','ui','js','config.js')).read().replace("apiBase: ''", f"apiBase: '{API}'")
+cfg=open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','js','config.js')).read().replace("apiBase: ''", f"apiBase: '{API}'")
 POOLS=[{"id":"p1","name":"Api Keyboards","subtitle":"From the server","cat":"Electronics","qty":10,"goal":50,"tiers":[{"minQty":50,"unitPrice":70}],"locationLabel":"Clifton, Karachi","city":"Karachi","lat":24.81,"lng":67.03,"deadlineDate":"2030-01-01","createdAt":1700000000000,"owner":"Zed","ownerId":"u-z","members":3}]
 calls=[]; state={'qty':10,'joined':False,'fail401':False}
 def api(route):

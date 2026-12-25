@@ -1,51 +1,78 @@
-# BulkPool backend
+# BulkPool
 
-## Run locally (Python 3.12+, PostgreSQL)
+Group-buying app: people pool demand until a supplier's minimum order quantity (MOQ) is reached.
+
+- Frontend: vanilla HTML, CSS and JavaScript in this folder (no build step).
+- Backend: FastAPI, SQLAlchemy and Alembic in `backend/`.
+
+## Run locally (Python 3.12+)
+
+Terminal 1, backend:
 
     cd backend
     python -m venv .venv
-    source .venv/bin/activate        # Windows: .venv\Scripts\activate
+    source .venv/bin/activate          # Windows: .venv\Scripts\activate
     pip install -r requirements-dev.txt
-    cp .env.example .env             # then set DATABASE_URL
+    cp .env.example .env               # set SECRET_KEY (32+ random characters)
     alembic upgrade head
-    uvicorn app.main:create_app --factory --reload --no-access-log
+    uvicorn main:app --reload --no-access-log
 
-Health check: http://localhost:8000/v1/health
+Terminal 2, frontend (from the project root):
+
+    python -m http.server 5500
+
+Open http://localhost:5500. On port 5500 the frontend uses the local backend automatically.
+On any other port it runs without a server (browse sample pools or use the local demo).
+
+API docs: http://127.0.0.1:8000/docs. Health check: http://127.0.0.1:8000/health.
+
+The default database is SQLite. For PostgreSQL set `DATABASE_URL=postgresql://...` in `.env`.
+If you have an old `bulkpool.db` with tables but no migration history, run
+`alembic stamp 0001_initial` before `alembic upgrade head` (back the file up first).
 
 ## Tests
 
-Create an empty `bulkpool_test` database (the tests wipe its tables), then:
+    cd backend && pytest -q
 
-    pytest
-    ruff check .
+To run them on PostgreSQL, set `TEST_DATABASE_URL` to an empty database whose name contains
+`bulkpool`. The tests delete all its rows.
 
-Set `TEST_DATABASE_URL` if yours is not `postgres:postgres@localhost:5432`.
+Browser tests need `pip install playwright && playwright install chromium`.
+With `python -m http.server 8765` running in the project root:
 
-## Migrations
+    python tests/e2e_demo_mode.py
+    python tests/e2e_guest_and_auth.py
+    python tests/e2e_live_mode_mocked.py
 
-    alembic revision -m "add users"   # then write upgrade() and downgrade()
-    alembic upgrade head
+With the backend on a throwaway database and the frontend on port 5500:
+
+    python tests/e2e_live_real_backend.py
+
+## Deploy
+
+The frontend deploys from the project root (`.vercelignore` leaves out the backend).
+The backend needs its own Python or Docker host (`backend/Dockerfile`). After deploying it:
+
+1. Set `apiBase` in `js/config.js` to its HTTPS URL.
+2. Set `CORS_ORIGINS` on the backend to the frontend's URL.
+3. Set `SECRET_KEY` and `DATABASE_URL` on the host.
+
+Uploaded files are stored on the server's disk and are lost on hosts without persistent storage.
 
 ## Weekly backups
 
-Add two repository secrets (Settings, Secrets and variables, Actions):
-`DATABASE_URL` (the direct, non-pooled connection string) and `BACKUP_PASSPHRASE`
-(long and random, also stored outside GitHub). The dump is encrypted and kept 90 days.
-Scheduled workflows run only once the file is on the default branch.
-
-Restore:
+Add the repository secrets `DATABASE_URL` (direct, non-pooled) and `BACKUP_PASSPHRASE`.
+The schedule runs only from the default branch. The backup covers the database, not uploaded files.
 
     gpg --output backup.dump --decrypt backup.dump.gpg
-    # needs pg_restore 18 or newer
-    pg_restore --no-owner --dbname "$TARGET_DATABASE_URL" backup.dump
+    pg_restore --no-owner --dbname "$TARGET_DATABASE_URL" backup.dump   # pg_restore 18+
 
-## Not built yet (needs other features first)
+## Not built yet
 
-| Item | Waits for |
-|---|---|
-| Events for sign-up, activation, activity, orders, time to MOQ | users, pools, orders |
-| Content reporting and moderation | users, roles, pools, messages |
-| `/v1/counters` (orders, unread) | authentication, orders, messages |
-
-The frontend stays in demo mode (`apiBase: ''`): setting it now would break it,
-because the endpoints it calls do not exist yet.
+- Email and phone one-time codes and password reset (the API answers 501).
+- Permanent account deletion and data export (deleting only deactivates the account).
+- Login rate limits.
+- File uploads: signed URLs, object storage and per-user storage limits.
+- Background jobs: reminders, status updates, email summaries, cleanup, saved alerts.
+- Platform: content moderation, a counters endpoint, account activation and completed-order events.
+- Live chat updates in the frontend (messages load when a chat is opened).

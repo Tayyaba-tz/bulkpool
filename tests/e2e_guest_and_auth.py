@@ -1,5 +1,5 @@
 """Guest-first behaviour, login/signup/forgot pages and demo isolation.
-Run the app first: cd ui && python3 -m http.server 8765"""
+Run the app first: python3 -m http.server 8765"""
 import re
 from playwright.sync_api import sync_playwright
 BASE='http://localhost:8765/index.html'
