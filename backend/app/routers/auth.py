@@ -4,15 +4,15 @@ from ..database import get_db
 from ..models import User
 from ..schemas import SignupIn, LoginIn
 from ..security import hash_password, verify_password, create_token, current_user
+from ..services.accounts import settings_payload
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 def user_payload(user):
     return {"id": user.id, "name": user.name, "email": user.email, "phone": user.phone,
-            "location": user.location, "bio": user.bio, "avatar": None,
-            "emailVerified": user.email_verified, "phoneVerified": False,
-            "memberSince": user.created_at.isoformat(), "settings": {
-                "milestones": True, "buyerMessages": True, "sellerMessages": True, "publicPosts": True}}
+            "location": user.location, "bio": user.bio, "avatar": user.avatar,
+            "emailVerified": user.email_verified, "phoneVerified": user.phone_verified,
+            "memberSince": user.created_at.isoformat(), "settings": settings_payload(user)}
 
 @router.post("/signup")
 def signup(data: SignupIn, db: Session = Depends(get_db)):

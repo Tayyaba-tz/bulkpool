@@ -3,7 +3,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from .core.config import settings
-from .routers import auth, profile, pools, quotes, messages
+from .routers import auth, profile, pools, quotes, messages, support
 
 app=FastAPI(title="BulkPool API",version="0.2.0",
             description="BulkPool coordination API: accounts, pools, quotes and messaging.")
@@ -13,6 +13,7 @@ app.include_router(profile.router)
 app.include_router(pools.router)
 app.include_router(quotes.router)
 app.include_router(messages.router)
+app.include_router(support.router)
 
 
 @app.exception_handler(RequestValidationError)
@@ -29,7 +30,3 @@ def home():
 @app.get("/health")
 def health():
     return {"status":"healthy","service":"BulkPool API"}
-
-@app.get("/support/disputes")
-def support_status():
-    return {"message":"Support dispute submission is not implemented yet"}

@@ -15,8 +15,14 @@ class User(Base):
     phone: Mapped[str | None] = mapped_column(String(40), nullable=True)
     location: Mapped[str | None] = mapped_column(String(255), nullable=True)
     bio: Mapped[str | None] = mapped_column(Text, nullable=True)
+    avatar: Mapped[str | None] = mapped_column(Text, nullable=True)
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    phone_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    settings_milestones: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    settings_buyer_messages: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    settings_seller_messages: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    settings_public_posts: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
 
 class Pool(Base):
@@ -94,6 +100,8 @@ class Quote(Base):
 
 class QuoteTier(Base):
     __tablename__ = "quote_tiers"
+    __table_args__ = (UniqueConstraint("quote_id", "min_qty", name="uq_quote_tier"),)
+
     id: Mapped[int] = mapped_column(primary_key=True)
     quote_id: Mapped[int] = mapped_column(ForeignKey("quotes.id"))
     min_qty: Mapped[int] = mapped_column(Integer)
@@ -101,10 +109,17 @@ class QuoteTier(Base):
 
 class Conversation(Base):
     __tablename__ = "conversations"
+    __table_args__ = (UniqueConstraint("key", name="uq_conversation_key"),)
+
     id: Mapped[int] = mapped_column(primary_key=True)
     kind: Mapped[str] = mapped_column(String(20), default="private")
     pool_id: Mapped[int | None] = mapped_column(ForeignKey("pools.id"), nullable=True)
     title: Mapped[str] = mapped_column(String(180), default="Conversation")
+    # Logical key for frontend-compatible IDs: group:<pool>, org:<pool>:<user>, support:<user>
+    key: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    scope_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", name="fk_conversations_scope_user"), nullable=True
+    )
 
 class ConversationMember(Base):
     __tablename__ = "conversation_members"
@@ -121,3 +136,17 @@ class Message(Base):
     sender_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     text: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+
+class SupportDispute(Base):
+    __tablename__ = "support_disputes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    pool_id: Mapped[int | None] = mapped_column(ForeignKey("pools.id"), nullable=True)
+    pool_name: Mapped[str | None] = mapped_column(String(180), nullable=True)
+    type: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(30), default="Submitted", server_default="Submitted")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    user = relationship("User")

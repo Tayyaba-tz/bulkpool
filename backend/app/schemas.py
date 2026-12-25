@@ -1,11 +1,14 @@
 """Request schemas with server-side validation matching the frontend form rules."""
 from __future__ import annotations
 
-from datetime import date
+import base64
+import binascii
+import re
+from datetime import date, datetime
 from typing import Literal, Optional
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 CATEGORIES = ("Electronics", "Home & Living", "Office", "Packaging", "Other")
 MOQ_RANGES = ("ask", "1-9", "10-49", "50-99", "100-249", "250-499", "500+")
@@ -30,9 +33,47 @@ class LoginIn(BaseModel):
 
 class ProfilePatch(BaseModel):
     name: Optional[str] = Field(default=None, min_length=2, max_length=100)
+    email: Optional[EmailStr] = None
     phone: Optional[str] = Field(default=None, max_length=40)
     location: Optional[str] = Field(default=None, max_length=255)
     bio: Optional[str] = Field(default=None, max_length=2000)
+    emailVerified: Optional[bool] = None
+    phoneVerified: Optional[bool] = None
+    avatar: Optional[str] = Field(default=None, max_length=700_000)
+
+    @field_validator("avatar")
+    @classmethod
+    def check_avatar(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if value == "":
+            return ""
+        if not re.match(r"^data:image/(jpeg|png|webp);base64,", value):
+            raise ValueError("Avatar must be a JPEG, PNG or WebP image.")
+        encoded = value.split(",", 1)[1]
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError("Avatar image data is invalid.") from exc
+        if len(raw) > 512 * 1024:
+            raise ValueError("Avatar image is too large.")
+        if not (raw.startswith(b"\xff\xd8\xff") or raw.startswith(b"\x89PNG\r\n\x1a\n") or raw.startswith(b"RIFF")):
+            raise ValueError("Avatar content does not match its image type.")
+        return value
+
+
+class NotificationSettingsIn(BaseModel):
+    milestones: bool = True
+    buyerMessages: bool = True
+    sellerMessages: bool = True
+    publicPosts: bool = True
+
+
+class DisputeIn(BaseModel):
+    poolId: Optional[str] = None
+    poolName: Optional[str] = Field(default=None, max_length=180)
+    type: str = Field(min_length=3, max_length=100)
+    description: str = Field(min_length=20, max_length=1500)
 
 
 class PoolTierIn(BaseModel):
@@ -94,22 +135,50 @@ class PoolDataIn(BaseModel):
 class JoinIn(BaseModel):
     quantity: int = Field(gt=0, le=100000)
     note: str = Field(default="", max_length=500)
-    consent: bool = True
+    # The frontend collects consent but does not currently send it; None means
+    # "not transmitted", which must never be recorded as an explicit consent.
+    consent: Optional[bool] = None
 
 
 class TierIn(BaseModel):
-    minQty: int = Field(gt=0)
-    unitPrice: float = Field(gt=0)
+    minQty: int = Field(gt=0, le=1_000_000)
+    unitPrice: float = Field(gt=0, le=1_000_000)
 
 
 class QuoteIn(BaseModel):
-    supplierName: str
-    moq: int = Field(gt=0)
-    shipping: float = Field(default=0, ge=0)
+    supplierName: str = Field(min_length=2, max_length=180)
+    moq: int = Field(gt=0, le=1_000_000)
+    shipping: float = Field(default=0, ge=0, le=100_000_000)
     taxPercent: float = Field(default=0, ge=0, le=100)
     expiresAt: Optional[str] = None
-    individualUnitPrice: Optional[float] = Field(default=None, gt=0)
-    tiers: list[TierIn] = Field(min_length=1)
+    individualUnitPrice: Optional[float] = Field(default=None, gt=0, le=1_000_000)
+    tiers: list[TierIn] = Field(min_length=1, max_length=10)
+
+    @field_validator("expiresAt")
+    @classmethod
+    def check_expiry_format(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        try:
+            if len(value) == 10:
+                date.fromisoformat(value)
+            else:
+                datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("Quote expiry must be an ISO date or datetime.") from exc
+        return value
+
+    @model_validator(mode="after")
+    def check_tiers(self) -> "QuoteIn":
+        self.supplierName = self.supplierName.strip()
+        ordered = sorted(self.tiers, key=lambda t: t.minQty)
+        for i, tier in enumerate(ordered):
+            if i and ordered[i - 1].minQty == tier.minQty:
+                raise ValueError("Each price tier needs a different quantity.")
+            if i and tier.unitPrice > ordered[i - 1].unitPrice:
+                raise ValueError("Unit price should not rise as quantity grows.")
+        self.tiers = ordered
+        return self
 
 
 class ConversationIn(BaseModel):

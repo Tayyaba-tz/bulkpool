@@ -1,9 +1,11 @@
 """Pools, memberships, orders and reference attachments."""
 from __future__ import annotations
 
+import threading
+from contextlib import contextmanager
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -13,6 +15,7 @@ from ..database import get_db
 from ..models import Membership, Pool, PoolAttachment
 from ..schemas import JoinIn
 from ..security import current_user
+from ..services.conversations import get_or_create_organizer_direct, get_or_create_pool_group
 from ..services.pools import (
     apply_pool_data,
     handle_pool_files,
@@ -23,6 +26,26 @@ from ..services.pools import (
 )
 
 router = APIRouter(tags=["Pools and Orders"])
+_pool_locks_guard = threading.Lock()
+_pool_locks: dict[int, threading.RLock] = {}
+
+
+def _pool_lock(pool_id: int) -> threading.RLock:
+    with _pool_locks_guard:
+        return _pool_locks.setdefault(int(pool_id), threading.RLock())
+
+
+@contextmanager
+def locked_pool(db: Session, pool_id: int):
+    """Serialize demand changes per pool (row lock on RDBMS, process lock on SQLite)."""
+    with _pool_lock(pool_id):
+        query = db.query(Pool).filter(Pool.id == pool_id)
+        if db.get_bind().dialect.name != "sqlite":
+            query = query.with_for_update()
+        pool = query.first()
+        if not pool:
+            raise HTTPException(404, "Pool not found")
+        yield pool
 
 
 def _require_pool(db: Session, pool_id: int) -> Pool:
@@ -73,6 +96,7 @@ async def create_pool(
     pool.thumb = thumb
     # Frontend passes the organizer's requested quantity; default 1 for legacy JSON clients.
     db.add(Membership(pool_id=pool.id, user_id=user.id, quantity=data.qty, note="", consent=True))
+    get_or_create_pool_group(db, pool)
     _commit_or_cleanup(db, pool.id, [m["storage_name"] for m in metadata])
     db.refresh(pool)
     return pool_out(pool, db)
@@ -143,48 +167,52 @@ def download_attachment(
 
 @router.post("/pools/{pool_id}/join")
 def join_pool(pool_id: int, data: JoinIn, user=Depends(current_user), db: Session = Depends(get_db)):
-    pool = _require_pool(db, pool_id)
-    total = (
-        db.query(func.coalesce(func.sum(Membership.quantity), 0))
-        .filter(Membership.pool_id == pool_id)
-        .scalar()
-    )
-    if total >= pool.goal or date.fromisoformat(pool.deadline_date) < date.today():
-        raise HTTPException(409, "This pool is no longer accepting members")
-    membership = db.query(Membership).filter_by(pool_id=pool_id, user_id=user.id).first()
-    if membership:
-        membership.quantity = data.quantity
-        membership.note = data.note
-        membership.consent = data.consent
-    else:
-        db.add(
-            Membership(
-                pool_id=pool_id,
-                user_id=user.id,
-                quantity=data.quantity,
-                note=data.note,
-                consent=data.consent,
-            )
+    with locked_pool(db, pool_id) as pool:
+        total = (
+            db.query(func.coalesce(func.sum(Membership.quantity), 0))
+            .filter(Membership.pool_id == pool_id)
+            .scalar()
         )
-    db.commit()
+        if total >= pool.goal or date.fromisoformat(pool.deadline_date) < date.today():
+            raise HTTPException(409, "This pool is no longer accepting members")
+        membership = db.query(Membership).filter_by(pool_id=pool_id, user_id=user.id).first()
+        if membership:
+            membership.quantity = data.quantity
+            membership.note = data.note
+            if data.consent is not None:
+                membership.consent = data.consent
+        else:
+            db.add(
+                Membership(
+                    pool_id=pool_id,
+                    user_id=user.id,
+                    quantity=data.quantity,
+                    note=data.note,
+                    consent=bool(data.consent),
+                )
+            )
+            if pool.owner_id != user.id:
+                get_or_create_organizer_direct(db, pool, user)
+        get_or_create_pool_group(db, pool)
+        db.commit()
     return pool_out(pool, db)
 
 
 @router.delete("/pools/{pool_id}/membership")
 def leave_pool(pool_id: int, user=Depends(current_user), db: Session = Depends(get_db)):
-    pool = _require_pool(db, pool_id)
-    total = (
-        db.query(func.coalesce(func.sum(Membership.quantity), 0))
-        .filter(Membership.pool_id == pool_id)
-        .scalar()
-    )
-    if total >= pool.goal:
-        raise HTTPException(409, "You cannot leave after the pool reaches MOQ")
-    membership = db.query(Membership).filter_by(pool_id=pool_id, user_id=user.id).first()
-    if not membership:
-        raise HTTPException(404, "You are not a member of this pool")
-    db.delete(membership)
-    db.commit()
+    with locked_pool(db, pool_id) as pool:
+        total = (
+            db.query(func.coalesce(func.sum(Membership.quantity), 0))
+            .filter(Membership.pool_id == pool_id)
+            .scalar()
+        )
+        if total >= pool.goal:
+            raise HTTPException(409, "You cannot leave after the pool reaches MOQ")
+        membership = db.query(Membership).filter_by(pool_id=pool_id, user_id=user.id).first()
+        if not membership:
+            raise HTTPException(404, "You are not a member of this pool")
+        db.delete(membership)
+        db.commit()
     return {"message": "You left the pool"}
 
 

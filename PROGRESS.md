@@ -59,19 +59,59 @@ on a copy of the real DB → "No new upgrade operations detected".
   owner/member/non-member attachment authorization, edit replacing files and tiers,
   validation errors (single string `detail`), unsafe file rejection, join/leave/consent/orders.
 
-## Remaining issues (next steps, not implemented)
-1. **Step 3 contract gaps:** `/me/settings` does not persist; `PATCH /me` ignores
-   `email`/`avatar`/verification; `DELETE /me` only deactivates and no data export;
-   `consent` not sent by frontend; `group:`/`org:` chat IDs and `kind` mismatch;
-   `unread` hard-coded 0; `POST /support/disputes` missing; quotes not shown in UI;
-   frontend WebSocket/polling missing; `Expired` ignored in frontend; quote expiry unchecked.
-2. **Step 4/6 security & scale:** no row locking on concurrent joins (`FOR UPDATE`),
-   rate limits/lockouts, refresh/revocation, S3/R2 storage for multi-instance production,
-   DB-backed real-time fan-out, CI/backups/monitoring.
-3. **Frontend (do not modify without approval):** `js/main.js:10` SW path `'sw.js'` vs
-   `js/sw.js`; hardcoded localhost `apiBase`; `sel.estPrice` uses `goal` not demand;
-   `js/config.js` cached by service worker.
+## 2026-12-25 — Phase 3: Core contract completion ✅
+
+**Inspected:** `backend/app/routers/{profile,messages,quotes,pools,auth}.py`, `app/models.py`,
+`alembic/versions/0001..0002`, `js/data.js`, `js/pages/{account,messages,pool,post,static}.js`,
+`README.md:58-85`. Real `backend/bulkpool.db` (1 user row, no alembic_version) preserved:
+SHA-256 `1c123496ad6565255cab518f490da1e968b69c20529982b0251b668b586c5917`.
+
+**Changed / added:**
+- `app/models.py`, `alembic/versions/0003_phase3_contract.py` *(new)* — `users` gains
+  `avatar`, `phone_verified` and 4 `settings_*` columns; `conversations` gains unique `key`
+  and `scope_user_id`; `quote_tiers` unique `(quote_id, min_qty)`; new `support_disputes` table.
+- `app/services/accounts.py` *(new)* + `app/routers/profile.py`, `app/routers/auth.py` —
+  persistent settings, `EmailStr` email uniqueness, verified image data-URI avatar, server
+  enforcement that clients cannot grant verification flags.
+- `app/routers/support.py` *(new)* + `app/main.py` — real `POST/GET /support/disputes`
+  with pool validation and per-user isolation; removed GET stub.
+- `app/routers/pools.py` — `locked_pool` (`with_for_update()` on RDBMS + per-pool RLock on
+  SQLite) around join/leave; honest consent (`None` → `False`, preserve on update); auto
+  creation of group/organizer conversations on create/join.
+- `app/services/conversations.py` *(new)* + `app/routers/messages.py` — logical frontend IDs
+  (`group:<pool>`, `org:<pool>:<user>`, `support:<user>`), auto-created/resolved with
+  membership enforcement on HTTP and WebSocket; accurate `unread` via `last_read_at`.
+- `app/services/quotes.py` *(new)* + `app/routers/quotes.py`, `app/schemas.py` — validated
+  tiers/supplier/expiry, expired quote rejection/filtering, corrected eligibility/landed
+  price/next-tier/MOQ/savings math.
+- `requirements.txt` — `email-validator`; `tests/__init__.py`, `tests/test_phase3.py` *(new, 6 tests)*;
+  updated `context.md`, `IMPLEMENTATION_PLAN.md`, `PROGRESS.md`, `backend/README_BACKEND.md`.
+
+**Verified:**
+- Full suite `python -m pytest -q` → **24 passed, 1 warning** (Starlette `httpx`/`httpx2`
+  deprecation warning from installed library; 18 existing + 6 Phase 3 tests).
+  Phase 3 tests cover settings/profile persistence & invalid/unsafe inputs, dispute storage
+  and isolation, honest consent, 8-thread concurrent join MOQ protection, logical chat IDs,
+  auto conversations, unread/read tracking, authorization, WebSocket logical IDs, quote
+  validation, expiry enforcement, DB uniqueness constraint and tier/savings math.
+- Alembic on fresh DB: `0001_initial` → `0002_pool_details` → `0003_phase3_contract` →
+  `alembic check` → "No new upgrade operations detected".
+- Alembic on a **copy** of the real DB: `stamp 0001_initial` → `upgrade head` →
+  `check` → clean, version `0003_phase3_contract`, 1 user row preserved, 12 tables;
+  original DB hash unchanged.
+- For your real DB: `cd backend; alembic upgrade head` (or `alembic stamp 0001_initial`
+  first if it has no `alembic_version` yet).
+
+## Remaining issues (Phase 4/5, not implemented)
+1. **Auth (Phase 4):** email OTP/magic links, password reset, phone OTP remain honest 501;
+   `DELETE /me` is soft deactivation; no data export, rate limits/lockouts or refresh/revocation.
+2. **Scale (Phase 4/5):** local-disk uploads (move to S3/R2), in-memory WS broadcast
+   (needs `LISTEN/NOTIFY`/polling), client-only muted/archived flags, no activity timeline,
+   matching, geocoding proxy/spatial search, notifications, job queue, CI/backups/monitoring.
+3. **Frontend (do not modify without approval):** does not send `consent` on join (backend
+   records `False`), does not call `/quotes`, no WebSocket/polling client, ignores `Expired`,
+   broken SW path `js/main.js:10` (`'sw.js'` vs `js/sw.js`), `sel.estPrice` uses `goal`.
 
 ## Next step (awaiting approval)
-**Step 3 — Remaining contract gaps** (settings/profile honesty, consent, conversation
-IDs/unread, support disputes, quote expiry), with tests. Stop after Step 3.
+**Phase 4 — Auth & platform services** (OTP/reset/lockouts/revocation/deletion/export,
+then matching, geo, uploads, notifications and jobs). Stop after Phase 4.

@@ -1,7 +1,9 @@
 # BulkPool — Project Context (for humans and AI assistants)
 
-> **Checkpoint: end of Step 2** (2026-12-25). Backend pool API now matches the frontend's
-> live multipart contract. No commits, pushes or deployments have been made.
+> **Checkpoint: end of Phase 3** (2026-12-25). Backend core functionality is complete across
+> assigned Tasks 1, 2, 4 and 6: persistent profile/settings, disputes, honest consent,
+> concurrency-safe joins, frontend-compatible conversations with real unread counts, and
+> validated/expiry-aware quotes. No commits, pushes or deployments have been made.
 
 ## 1. What BulkPool is
 
@@ -45,10 +47,10 @@ backend/
   app/core/config.py      # env-driven settings (DATABASE_URL, SECRET_KEY, CORS, upload limits)
   app/core/upload.py      # safe upload validation, randomized storage, Pillow thumbnails
   app/database.py, app/models.py, app/schemas.py, app/security.py
-  app/services/pools.py   # pool serialization, tier/attachment persistence, request parsing
-  app/routers/            # auth, profile, pools, quotes, messages (thin HTTP layer)
+  app/services/           # accounts, pools, conversations, quotes (business logic)
+  app/routers/            # auth, profile, pools, quotes, messages, support (thin HTTP layer)
   app/main.py             # FastAPI app, CORS, string-detail 422 handler, /health
-  alembic/                # 0001_initial, 0002_pool_details (schema via migrations only)
+  alembic/                # 0001_initial, 0002_pool_details, 0003_phase3_contract
   tests/                  # pytest + TestClient, isolated temp SQLite DB (never touches real DB)
   .env.example, .env (git-ignored), pytest.ini, requirements.txt, README_BACKEND.md
 ```
@@ -58,7 +60,8 @@ Sync endpoints run in FastAPI's thread pool and work identically on SQLite (dev/
 PostgreSQL/TiDB (production) via a DB driver; only WebSocket handlers are `async`. Secrets
 and config come only from environment / git-ignored `backend/.env`; `SECRET_KEY` has no
 default and must be >= 32 chars. `Base.metadata.create_all()` is removed from startup —
-schema changes go through Alembic.
+schema changes go through Alembic. Concurrency-safe pool demand changes use
+`SELECT ... FOR UPDATE` on PostgreSQL/TiDB plus a per-pool process lock for SQLite.
 
 ## 4. How to run locally (for testing)
 
@@ -83,34 +86,31 @@ Alembic: `cd backend; alembic upgrade head` (see `PROGRESS.md` for adopting the 
 
 | Phase | Scope | Status |
 |---|---|---|
-| **Step 0 — Foundation & safety net** | Env config, no default secret, Alembic baseline, pytest harness | ✅ Done (Step 1) |
-| **Step 2 — Pool API contract** | Multipart `POST/PATCH /pools`, persist all fields/tiers/attachments, safe files, tests | ✅ Done (Step 2) |
-| **Step 3 — Remaining contract gaps** | `/me/settings` persistence, `email`/`avatar` patch, consent in join, group chat IDs, unread counts, `POST /support/disputes`, quote expiry, frontend WS client + polling | ⬜ Next |
-| **Step 4 — Auth & account completeness** | Email OTP/magic links, password reset, phone OTP, rate limits/lockouts, refresh/revocation, real deletion + data export, concurrency-safe joins (`FOR UPDATE`) | ⬜ Not started |
-| **Step 5 — Quotes/matching/notifications/jobs** | Quote UI, matching API, geocoding proxy/cache + spatial search, notifications & DB job queue, share/referral, recurring orders, savings summary | ⬜ Not started |
-| **Step 6 — Production hardening & deploy** | Events/audit, structlog, CI, backups, uptime monitoring, HTTPS deploy | ⬜ Not started |
+| **Step 0 — Foundation & safety net** | Env config, no default secret, Alembic baseline, pytest harness | ✅ Done |
+| **Step 2 — Pool API contract** | Multipart `POST/PATCH /pools`, persist all fields/tiers/attachments, safe files, tests | ✅ Done |
+| **Phase 3 — Core contract completion** | Persistent settings/email/avatar, disputes, honest consent, concurrency-safe joins, logical conversation IDs + unread/read tracking, quote validation/expiry/pricing | ✅ Done |
+| **Phase 4 — Auth & platform services** | Email OTP/magic links, password reset, phone OTP, rate limits/lockouts, refresh/revocation, real deletion + export, matching, geocoding/spatial search, S3/R2 uploads, notifications & job queue | ⬜ Next |
+| **Phase 5 — Production hardening & deploy** | Quote UI/frontend WS client (with approval), events/audit, structlog, CI, backups, uptime monitoring, HTTPS deploy | ⬜ Not started |
 
-**Overall:** ~30% of the backend roadmap. Frontend UI is ~90% complete; backend core
-business logic exists but is still a development MVP, not production-ready.
+**Overall:** backend core across your four assigned tasks is functionally complete locally
+(24 automated tests); production hardening, external providers and deployment remain.
+Frontend UI is ~90% complete.
 
-## 6. Known unresolved issues (as of Step 2)
+## 6. Known unresolved issues (as of Phase 3)
 
-- **Frontend/backend contract gaps still open (Step 3):** `PUT /me/settings` echoes without
-  saving; `PATCH /me` ignores `email`/`avatar`/verification flags; `DELETE /me` only
-  deactivates and there is no data export; `POST /auth/otp/*`, `/auth/password/reset`,
-  `/me/verification/phone*` return honest 501; frontend invents `group:`/`org:` chat IDs and
-  expects `kind="group"`/`"direct"` while backend uses integer IDs and `"private"/"pool"`;
-  `unread` is hard-coded 0; `POST /support/disputes` is missing; quotes are not shown in the
-  UI; frontend has no WebSocket/polling client; `Expired` status is ignored by the frontend;
-  frontend does not send `consent` on join (backend currently defaults `True`).
-- **Backend safety/scale (Steps 3–6):** join/leave lack `SELECT ... FOR UPDATE` row locking;
-  no rate limiting, login lockouts or token revocation; uploads are stored locally (needs
-  S3/R2 for multi-instance production); no DB-backed real-time fan-out (`LISTEN/NOTIFY` or
-  polling); DB driver for PostgreSQL/TiDB not installed in local venv (listed in requirements).
-- **Frontend issues (do not modify without approval):** `js/main.js:10` registers `'sw.js'`
-  while the file is `js/sw.js` (offline SW broken); `js/config.js` hardcodes localhost and
-  is cached by SW; `sel.estPrice` chooses tier by `goal` rather than current demand;
-  `sel.status` ignores `Expired`; `js/pages/post.js` sets edit-form `qty` to total pool qty.
+- **Honest 501 (Phase 4):** `/auth/otp/*`, `/auth/password/reset`,
+  `/me/verification/phone*` are not configured; `DELETE /me` is soft deactivation (not
+  permanent erasure) and there is no `GET /me/export`; no rate limits/lockouts or refresh/
+  revocation; `SECRET_KEY` must come from env (local git-ignored `.env` exists).
+- **Production scale (Phase 4/5):** uploads use local disk (move to S3/R2 for multiple
+  instances); WebSocket broadcast is in-memory (needs `LISTEN/NOTIFY` or DB polling for
+  multi-process); muted/archived flags are client-only; PostgreSQL/TiDB driver listed in
+  requirements is not installed in the local SQLite venv; no DB-backed real-time fan-out.
+- **Frontend gaps (do not modify without approval):** frontend does not send `consent` on
+  join (backend records `False` rather than faking consent), does not call `/quotes`, has
+  no WebSocket/polling client, ignores `Expired`, caches `config.js` via a broken SW
+  (`js/main.js:10` registers `'sw.js'` while file is `js/sw.js`), and `sel.estPrice` uses
+  `goal` rather than current demand.
 
 ## 7. Deployment compatibility (GitHub Pages, Cloudflare, TiDB)
 

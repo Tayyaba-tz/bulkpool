@@ -36,20 +36,44 @@ execution log.
 - Attachment download (`GET /pools/{id}/attachments/{attachment_id}`) is restricted to
   pool owner and members; images served from data URIs do not require this endpoint.
 
-## Step 3 — Remaining contract gaps (next)
-- Persist `/me/settings`; allow `email`/`avatar` in `PATCH /me`; real `DELETE /me` +
-  `GET /me/export`; send/store `consent` on join.
-- Conversations: integer ID contract or server-side resolver for `group:`/`org:`, auto
-  pool group chat on create/join, compute real `unread` from `last_read_at`, support chat.
-- `POST /support/disputes` with storage and status.
-- Report `Expired` status consistently; enforce quote expiry.
-- Frontend later (with approval): WebSocket client + polling fallback, quote UI, share links.
+## Phase 3 — Core contract completion ✅ (completed)
+**Completed:**
+- **Profiles/support:** persistent notification settings (`users.settings_*`); `PATCH /me`
+  supports `email` (unique, `EmailStr`, resets `emailVerified`), `phone` (resets
+  `phoneVerified`), `location`, `bio` and validated image data-URI `avatar`; clients cannot
+  grant `emailVerified`/`phoneVerified`; `POST/GET /support/disputes` stores and isolates
+  per-user reports with pool validation (`app/routers/support.py`, `SupportDispute` table).
+- **Pools/orders:** honest consent recording (`JoinIn.consent: Optional[bool] = None`;
+  omitted = `False`, never faked `True`; preserves existing consent on updates);
+  transaction-safe `locked_pool` (`SELECT ... FOR UPDATE` on RDBMS + per-pool RLock on
+  SQLite) around join/leave demand checks; MOQ and order behavior preserved.
+- **Messaging:** `Conversation.key` + `scope_user_id` persist frontend-compatible logical
+  IDs (`group:<pool>`, `org:<pool>:<user>`, `support:<user>`) exposed in `/conversations`;
+  auto-created on pool create/join and support listing; `resolve_conversation` validates
+  membership for HTTP and WebSocket paths; accurate `unread` from `Message.created_at >
+  ConversationMember.last_read_at` and `POST /conversations/{cid}/read`.
+- **Quotes:** `QuoteIn`/`QuoteTierIn` validation (supplier name, expiry format, tier
+  ordering/uniqueness, tax/shipping bounds), `uq_quote_tier` DB constraint, expired quote
+  rejection on create and filtering on list, corrected tier eligibility/landed price/
+  units-to-next-tier/MOQ/savings calculations (`app/services/quotes.py`).
+- Alembic `0003_phase3_contract`; 6 new Phase 3 test modules/cases (24 total tests).
 
-## Step 4 — Auth & account security
-- Email OTP / magic links / password reset (Resend), phone OTP, email/phone verification flags.
+**Design decisions:**
+- Logical conversation keys allow the untouched frontend (`group:`/`org:`/`support`) to work
+  against real DB rows without inventing fake IDs; per-user support/organizer conversations
+  prevent cross-user message leakage.
+- SQLite cannot execute `FOR UPDATE`, so an in-process per-pool lock complements row locking
+  on PostgreSQL/TiDB; the DB unique constraints remain the final integrity guarantee.
+- Muted/archived remain client-side flags; `DELETE /me` stays soft deactivation (Phase 4
+  will address permanent erasure and export).
+
+## Phase 4 — Auth & platform services (next)
+- Email OTP / magic links / password reset (Resend), phone OTP, verification workflows.
 - Rate limiting (`slowapi`), login attempt limits and temporary account locks.
-- Refresh tokens / revocation (DB-backed), real logout, CSRF review, `EmailStr` validation.
-- Concurrency-safe joins/leaves with `SELECT ... FOR UPDATE` on the pool row; activity timeline.
+- Refresh tokens / revocation (DB-backed), real logout, CSRF review, real deletion + export.
+- Pool activity timeline table; matching API; geocoding proxy/cache + spatial search.
+- S3/R2 upload storage with signed URLs; notifications & DB job queue; share/referral,
+  recurring orders, savings summary.
 
 ## Step 5 — Platform features
 - Matching/scoring API, duplicate merge suggestions, saved search alerts.
@@ -58,7 +82,7 @@ execution log.
 - Notifications (in-app table, email digests, push, Telegram), 80%/95%/48h/24h/2h triggers.
 - DB job queue + scheduler, share/referral tracking, recurring orders, savings summary.
 
-## Step 6 — Production hardening & deployment
+## Phase 5 — Production hardening & deployment
 - Events/audit tables, `structlog`, `pytest` CI, weekly `pg_dump`/DB backups, uptime monitor.
 - Driver + `DATABASE_URL` for Neon PostgreSQL or TiDB Cloud; CORS with production origins;
   HTTPS deploy of frontend (GitHub Pages / Cloudflare Pages / Vercel) and backend

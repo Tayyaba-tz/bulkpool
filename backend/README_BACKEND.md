@@ -55,23 +55,28 @@ python -m pytest -q
 Tests run against an isolated temporary SQLite database created from the Alembic
 migrations, so your local `bulkpool.db` is never touched.
 
-## Implemented local MVP (behavior verified by 18 pytest tests)
+## Implemented backend core (behavior verified by 24 pytest tests)
 - Signup/login with Argon2 password hashing and JWT bearer tokens
-- GET/PATCH/DELETE `/me` (deactivation only)
+- Persistent `GET/PATCH /me` (email, phone, location, bio, validated image avatar),
+  persistent `PUT /me/settings`, backend-enforced verification flags, soft deactivation
+- `POST/GET /support/disputes` with pool validation and per-user isolation
 - Multipart `POST/PATCH /pools` matching the frontend form, including persisted
   `link`, `tiers`, `moqRange`, `tracking`, attachment metadata and image thumbnails
-- Join/update membership, leave before MOQ, server-side status, order listing
-- Supplier quote tiers and landed unit-price estimate
-- Conversations, member checks, messages, read position and WebSocket broadcast
+- Concurrency-safe join/leave (`SELECT ... FOR UPDATE` + SQLite per-pool lock),
+  honest consent recording, server-side status and order listing
+- Validated supplier quotes with expiry enforcement and landed-price/tier/savings math
+- Frontend-compatible conversation IDs (`group:<pool>`, `org:<pool>`, `support`),
+  auto-created pool/support chats, membership checks, accurate unread/read tracking,
+  messages and WebSocket broadcast
 
 ## Known gaps (not disguised as complete)
-- Frontend live-mode contract mismatches still open: `/me/settings` persistence,
-  `PATCH /me` email/avatar, chat ID format and unread counts, `POST /support/disputes`,
-  consent sent from UI, quote UI, frontend WebSocket client, `Expired` in frontend.
+- Frontend still does not send `consent`, call `/quotes`, use WebSockets/polling, or handle
+  `Expired`; muted/archived flags remain client-only.
 - SQLite is the local default. Set `DATABASE_URL` (and install the matching driver)
   for PostgreSQL/TiDB before deployment. Uploads use local disk (use S3/R2 in production).
 - Email OTP, password reset, phone OTP, account export, persistent refresh/revocation
   and login lockouts are not implemented; these endpoints return explicit 501 responses.
-- Concurrency-safe joins (`SELECT ... FOR UPDATE`) are planned for Step 4.
+- WebSocket broadcast is in-memory (single process); DB-backed fan-out and activity
+  timeline, matching, geocoding proxy, notifications and job queue remain for Phase 4/5.
 - This is a development MVP, not production-ready. Never commit `.env`, database
   files, uploads, or secrets.
