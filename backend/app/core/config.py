@@ -55,6 +55,13 @@ class Settings:
     max_upload_mb: int
     max_upload_files: int
     allowed_upload_ext: frozenset[str]
+    user_storage_limit_mb: int
+    signed_url_seconds: int
+    public_api_url: str
+    storage_backend: str
+    s3_bucket: str
+    s3_endpoint_url: str
+    s3_region: str
 
 
 def load_settings() -> Settings:
@@ -104,7 +111,19 @@ def load_settings() -> Settings:
     if not upload_dir.is_absolute():
         upload_dir = (BASE_DIR / upload_dir).resolve()
 
+    storage_backend = os.getenv("STORAGE_BACKEND", "local").strip().lower()
+    s3_bucket = os.getenv("S3_BUCKET", "").strip()
+    if storage_backend not in ("local", "s3") or (storage_backend == "s3" and not s3_bucket):
+        raise RuntimeError("STORAGE_BACKEND must be 'local', or 's3' with S3_BUCKET set.")
+
     return Settings(
+        user_storage_limit_mb=int(os.getenv("USER_STORAGE_LIMIT_MB", "200")),
+        signed_url_seconds=int(os.getenv("SIGNED_URL_SECONDS", "600")),
+        public_api_url=os.getenv("PUBLIC_API_URL", "").strip(),
+        storage_backend=storage_backend,
+        s3_bucket=s3_bucket,
+        s3_endpoint_url=os.getenv("S3_ENDPOINT_URL", "").strip(),
+        s3_region=os.getenv("S3_REGION", "us-east-1").strip(),
         database_url=database_url,
         secret_key=secret_key,
         access_token_minutes=access_token_minutes,

@@ -260,12 +260,35 @@
     p.qty = Math.max(0, p.qty - m.qty); p.members = Math.max(0, (p.members || 1) - 1); logEvent(p, 'Demand updated', 'A member left the pool');
     S.memberships = S.memberships.filter((x) => x.poolId !== poolId); changed();
   };
+  /* Files go straight to storage through short-lived signed links, then the pool refers to them by id. */
+  async function uploadFiles(files, ids) {
+    for (const f of files) {
+      const t = await api.request('POST', '/uploads', { filename: f.name, size: f.size });
+      ids.push(t.id);
+      let res;
+      try { res = await fetch(t.uploadUrl, { method: t.method, headers: t.headers, body: f }); }
+      catch { throw validationError(`${f.name}: the upload failed. Check your connection and try again.`); }
+      if (!res.ok) throw validationError(`${f.name}: the upload was refused. Try again.`);
+      await api.request('POST', `/uploads/${t.id}/complete`);
+    }
+  }
+  D.storageUsage = () => (live() ? api.request('GET', '/me/storage') : Promise.resolve(null));
+  D.attachmentLink = (poolId, id) => api.request('GET', `/pools/${encodeURIComponent(poolId)}/attachments/${encodeURIComponent(id)}/link`);
+  D.removeAttachment = async (poolId, id) => { await api.request('DELETE', `/pools/${encodeURIComponent(poolId)}/attachments/${encodeURIComponent(id)}`); await D.refresh(); };
   D.savePool = async function (payload, editId) {
     if (S.mode === 'guest') throw authRequired('post a request');
     const base = { name: payload.name.trim(), description: payload.description.trim(), subtitle: payload.description.trim().split(/(?<=[.!?])\s/)[0].slice(0, 90), link: payload.link || '', cat: payload.cat, qty: payload.qty, moqRange: payload.moqRange, goal: payload.goal, tiers: payload.tiers, locationLabel: payload.locationLabel, city: payload.city || payload.locationLabel.split(',')[0].trim(), lat: payload.lat, lng: payload.lng, deadlineDate: payload.deadlineDate, tracking: payload.tracking };
     if (live()) {
-      const fd = new FormData(); fd.append('data', JSON.stringify(base)); (payload.files || []).forEach((f) => fd.append('files', f, f.name));
-      const res = await api.request(editId ? 'PATCH' : 'POST', editId ? `/pools/${encodeURIComponent(editId)}` : '/pools', fd); await D.refresh(); return sel.pool(res && res.id) || null;
+      const uploadIds = []; let res;
+      try {
+        await uploadFiles(payload.files || [], uploadIds);
+        const fd = new FormData(); fd.append('data', JSON.stringify({ ...base, uploadIds }));
+        res = await api.request(editId ? 'PATCH' : 'POST', editId ? `/pools/${encodeURIComponent(editId)}` : '/pools', fd);
+      } catch (e) {
+        await Promise.allSettled(uploadIds.map((id) => api.request('DELETE', `/uploads/${id}`)));
+        throw e;
+      }
+      await D.refresh(); return sel.pool(res && res.id) || null;
     }
     const attachments = (payload.files || []).map((f) => ({ name: f.name, size: f.size, type: f.type }));
     if (editId) {

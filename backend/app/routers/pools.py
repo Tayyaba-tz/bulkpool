@@ -4,13 +4,17 @@ from __future__ import annotations
 import threading
 from contextlib import contextmanager
 from datetime import date
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from ..core.upload import remove_stored, stored_path
+from ..core.config import settings
+from ..core.storage import signed_path, storage
+from ..core.upload import safe_filename
 from ..database import get_db
 from ..models import Membership, Pool, PoolAttachment
 from ..schemas import JoinIn
@@ -19,12 +23,14 @@ from ..services.activity import record_event, record_moq_if_reached, write_audit
 from ..services.conversations import get_or_create_organizer_direct, get_or_create_pool_group
 from ..services.pools import (
     apply_pool_data,
-    handle_pool_files,
     parse_pool_request,
     pool_out,
-    replace_attachments,
+    read_files,
     sync_tiers,
 )
+
+from ..services.uploads import attach_files, delete_objects, object_key, set_thumbnail, user_lock
+from .uploads import public_url
 
 router = APIRouter(tags=["Pools and Orders"])
 _pool_locks_guard = threading.Lock()
@@ -56,13 +62,21 @@ def _require_pool(db: Session, pool_id: int) -> Pool:
     return pool
 
 
-def _commit_or_cleanup(db: Session, pool_id: int, storage_names: list[str]) -> None:
+def _commit_files(db: Session, written: list[str], obsolete: list[str]) -> None:
+    """New files are removed if the commit fails; replaced ones only after it succeeds."""
     try:
         db.commit()
     except Exception:
         db.rollback()
-        remove_stored(pool_id, storage_names)
+        delete_objects(written)
         raise
+    delete_objects(obsolete)
+
+
+async def _incoming(request: Request):
+    data, files = await parse_pool_request(request)
+    direct = await read_files(files, settings.max_upload_mb * 1024 * 1024, settings.max_upload_files)
+    return data, direct
 
 
 @router.get("/pools")
@@ -79,31 +93,29 @@ def list_pools(
     return {"items": [pool_out(p, db) for p in query.order_by(Pool.created_at.desc()).all()]}
 
 
-@router.post("/pools", status_code=200)
-async def create_pool(
-    request: Request,
-    user=Depends(current_user),
-    db: Session = Depends(get_db),
-):
-    data, files = await parse_pool_request(request)
-    pool = Pool(owner_id=user.id)
-    apply_pool_data(pool, data)
-    db.add(pool)
-    db.flush()
-
-    metadata, thumb = await handle_pool_files(pool.id, files)
-    sync_tiers(db, pool, data.tiers)
-    replace_attachments(db, pool, metadata)
-    pool.thumb = thumb
-    # Frontend passes the organizer's requested quantity; default 1 for legacy JSON clients.
-    db.add(Membership(pool_id=pool.id, user_id=user.id, quantity=data.qty, note="", consent=True))
-    get_or_create_pool_group(db, pool)
-    record_event(db, "pool.created", user_id=user.id, pool_id=pool.id)
-    write_audit(db, "pool.created", actor_id=user.id, entity_type="pool", entity_id=pool.id)
-    record_moq_if_reached(db, pool)
-    _commit_or_cleanup(db, pool.id, [m["storage_name"] for m in metadata])
+def _create(db: Session, user, data, direct) -> dict:
+    with user_lock(db, user.id):
+        pool = Pool(owner_id=user.id)
+        apply_pool_data(pool, data)
+        db.add(pool)
+        db.flush()
+        written, obsolete = attach_files(db, user, pool, data.uploadIds, direct)
+        sync_tiers(db, pool, data.tiers)
+        # Frontend passes the organizer's requested quantity; default 1 for legacy JSON clients.
+        db.add(Membership(pool_id=pool.id, user_id=user.id, quantity=data.qty, note="", consent=True))
+        get_or_create_pool_group(db, pool)
+        record_event(db, "pool.created", user_id=user.id, pool_id=pool.id)
+        write_audit(db, "pool.created", actor_id=user.id, entity_type="pool", entity_id=pool.id)
+        record_moq_if_reached(db, pool)
+        _commit_files(db, written, obsolete)
     db.refresh(pool)
     return pool_out(pool, db)
+
+
+@router.post("/pools", status_code=200)
+async def create_pool(request: Request, user=Depends(current_user), db: Session = Depends(get_db)):
+    data, direct = await _incoming(request)
+    return await run_in_threadpool(_create, db, user, data, direct)
 
 
 @router.get("/pools/{pool_id}")
@@ -111,64 +123,88 @@ def get_pool(pool_id: int, db: Session = Depends(get_db)):
     return pool_out(_require_pool(db, pool_id), db)
 
 
-@router.patch("/pools/{pool_id}")
-async def edit_pool(
-    pool_id: int,
-    request: Request,
-    user=Depends(current_user),
-    db: Session = Depends(get_db),
-):
-    pool = _require_pool(db, pool_id)
-    if pool.owner_id != user.id:
-        raise HTTPException(403, "Only the pool owner can edit it")
-
-    data, files = await parse_pool_request(request)
-    apply_pool_data(pool, data)
-    sync_tiers(db, pool, data.tiers)
-    metadata = []
-    if files:
-        metadata, thumb = await handle_pool_files(pool.id, files)
-        replace_attachments(db, pool, metadata)
-        pool.thumb = thumb
-    write_audit(db, "pool.edited", actor_id=user.id, entity_type="pool", entity_id=pool.id)
-    record_moq_if_reached(db, pool)
-    _commit_or_cleanup(db, pool.id, [m["storage_name"] for m in metadata])
+def _edit(db: Session, user, pool_id: int, data, direct) -> dict:
+    with user_lock(db, user.id):
+        pool = _require_pool(db, pool_id)
+        apply_pool_data(pool, data)
+        sync_tiers(db, pool, data.tiers)
+        written, obsolete = attach_files(db, user, pool, data.uploadIds, direct)
+        write_audit(db, "pool.edited", actor_id=user.id, entity_type="pool", entity_id=pool.id)
+        record_moq_if_reached(db, pool)
+        _commit_files(db, written, obsolete)
     db.refresh(pool)
     return pool_out(pool, db)
 
 
-@router.get("/pools/{pool_id}/attachments/{attachment_id}")
-def download_attachment(
-    pool_id: int,
-    attachment_id: int,
-    user=Depends(current_user),
-    db: Session = Depends(get_db),
-):
+def _require_owner(db: Session, pool_id: int, user) -> Pool:
     pool = _require_pool(db, pool_id)
-    is_member = (
-        db.query(Membership)
-        .filter_by(pool_id=pool_id, user_id=user.id)
-        .first()
-        is not None
-    )
+    if pool.owner_id != user.id:
+        raise HTTPException(403, "Only the pool owner can edit it")
+    return pool
+
+
+@router.patch("/pools/{pool_id}")
+async def edit_pool(pool_id: int, request: Request, user=Depends(current_user),
+                    db: Session = Depends(get_db)):
+    _require_owner(db, pool_id, user)
+    data, direct = await _incoming(request)
+    return await run_in_threadpool(_edit, db, user, pool_id, data, direct)
+
+
+def _member_attachment(db: Session, pool_id: int, attachment_id: int, user) -> PoolAttachment:
+    pool = _require_pool(db, pool_id)
+    is_member = db.query(Membership).filter_by(pool_id=pool_id, user_id=user.id).first() is not None
     if pool.owner_id != user.id and not is_member:
         raise HTTPException(403, "Only pool members can download its attachments")
-    attachment = (
-        db.query(PoolAttachment)
-        .filter_by(id=attachment_id, pool_id=pool_id)
-        .first()
-    )
+    attachment = db.query(PoolAttachment).filter_by(id=attachment_id, pool_id=pool_id).first()
     if not attachment:
         raise HTTPException(404, "Attachment not found")
-    path = stored_path(pool_id, attachment.storage_name)
-    if not path.is_file():
+    return attachment
+
+
+@router.get("/pools/{pool_id}/attachments/{attachment_id}")
+def download_attachment(pool_id: int, attachment_id: int, user=Depends(current_user),
+                        db: Session = Depends(get_db)):
+    attachment = _member_attachment(db, pool_id, attachment_id, user)
+    data = storage.get(object_key(attachment))
+    if data is None:
         raise HTTPException(404, "Attachment file is missing")
-    return FileResponse(
-        path=path,
-        media_type=attachment.content_type,
-        filename=attachment.filename,
-        headers={"X-Content-Type-Options": "nosniff"},
-    )
+    name = quote(safe_filename(attachment.filename))
+    return Response(data, media_type=attachment.content_type, headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{name}",
+        "X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/pools/{pool_id}/attachments/{attachment_id}/link")
+def attachment_link(pool_id: int, attachment_id: int, request: Request,
+                    user=Depends(current_user), db: Session = Depends(get_db)):
+    """A short-lived link the browser can open without a bearer token."""
+    attachment = _member_attachment(db, pool_id, attachment_id, user)
+    if storage.is_s3:
+        url = storage.presign_get(object_key(attachment), attachment.filename,
+                                  attachment.content_type)
+    else:
+        url = public_url(request, signed_path("GET", f"/files/{attachment.id}"))
+    return {"url": url, "expiresIn": settings.signed_url_seconds}
+
+
+@router.delete("/pools/{pool_id}/attachments/{attachment_id}")
+def delete_attachment(pool_id: int, attachment_id: int, user=Depends(current_user),
+                      db: Session = Depends(get_db)):
+    with user_lock(db, user.id):
+        pool = _require_owner(db, pool_id, user)
+        attachment = db.query(PoolAttachment).filter_by(id=attachment_id, pool_id=pool_id).first()
+        if not attachment:
+            raise HTTPException(404, "Attachment not found")
+        key = object_key(attachment)
+        db.delete(attachment)
+        db.flush()
+        set_thumbnail(pool, db.query(PoolAttachment).filter_by(pool_id=pool_id)
+                      .order_by(PoolAttachment.id).all())
+        write_audit(db, "file.removed", actor_id=user.id, entity_type="pool", entity_id=pool_id)
+        db.commit()
+    delete_objects([key])
+    return pool_out(pool, db)
 
 
 @router.post("/pools/{pool_id}/join")

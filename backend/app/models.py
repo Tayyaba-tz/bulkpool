@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import JSON, String, Integer, Float, Boolean, DateTime, ForeignKey, Text, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, String, Integer, Float, Boolean, DateTime, ForeignKey, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
@@ -18,6 +18,7 @@ class User(Base):
     avatar: Mapped[str | None] = mapped_column(Text, nullable=True)
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     phone_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    storage_limit_mb: Mapped[int | None] = mapped_column(Integer, nullable=True)  # None = default
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     settings_milestones: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     settings_buyer_messages: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
@@ -173,3 +174,16 @@ class AuditLog(Base):
     entity_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     details: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+
+class Upload(Base):
+    """A file being uploaded, or uploaded and not yet attached to a pool."""
+    __tablename__ = "uploads"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    filename: Mapped[str] = mapped_column(String(255))
+    size: Mapped[int] = mapped_column(Integer)
+    content_type: Mapped[str] = mapped_column(String(100))
+    key: Mapped[str] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(String(10))  # pending | ready
+    expires_at: Mapped[int] = mapped_column(BigInteger)  # Unix seconds

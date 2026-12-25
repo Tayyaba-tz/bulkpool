@@ -313,3 +313,6 @@ body.sidebar-collapsed .nav-lock{display:none!important}
 @media (max-width:900px){.auth-aside{padding:22px 24px 26px;min-height:0}.auth-aside .brand{justify-content:flex-start}.auth-aside .brand-name{display:block;font-size:22px!important;line-height:1}.auth-aside .brand-name small{font-size:10px!important;margin-top:4px}}
 .join-demo{text-decoration:underline}
 .mobile-nav a.active small,.mobile-nav a.active{color:#b53a17}
+
+/* reference files on the order page */
+.attach-block{margin:22px 0}.attach-block .file-meta{flex:1;min-width:0}.attach-block .file-meta strong{overflow-wrap:anywhere}

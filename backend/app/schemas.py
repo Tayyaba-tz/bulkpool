@@ -81,6 +81,11 @@ class PoolTierIn(BaseModel):
     unitPrice: float = Field(gt=0, le=1_000_000)
 
 
+class UploadIn(BaseModel):
+    filename: str = Field(min_length=1, max_length=500)
+    size: int
+
+
 class PoolDataIn(BaseModel):
     """Pool fields sent either as JSON or as the `data` field of a multipart request."""
 
@@ -99,6 +104,7 @@ class PoolDataIn(BaseModel):
     lng: Optional[float] = Field(default=None, ge=-180, le=180)
     deadlineDate: date
     tracking: Literal[*TRACKING] = "Community updates"
+    uploadIds: list[str] = Field(default_factory=list, max_length=8)
 
     @field_validator("link")
     @classmethod
@@ -122,6 +128,8 @@ class PoolDataIn(BaseModel):
             self.city = self.locationLabel.split(",")[0].strip()[:100]
         if (self.lat is None) != (self.lng is None):
             raise ValueError("Latitude and longitude must be provided together.")
+        if len(set(self.uploadIds)) != len(self.uploadIds):
+            raise ValueError("The same upload is listed twice.")
         ordered = sorted(self.tiers, key=lambda t: t.minQty)
         for i, tier in enumerate(ordered):
             if i and ordered[i - 1].minQty == tier.minQty:

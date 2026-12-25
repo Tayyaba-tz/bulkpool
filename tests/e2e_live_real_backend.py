@@ -46,6 +46,10 @@ with sync_playwright() as p:
     pid = owner.url.split('id=')[1]
     ok('post a pool with a file', '4 units' in owner.inner_text('.stat-row'), owner.inner_text('.stat-row'))
     owner.reload(); owner.wait_for_selector('.order-main')
+    ok('owner sees the file', 'spec.txt' in owner.inner_text('.attach-block'))
+    with owner.expect_download() as dl:
+        owner.click('[data-download]')
+    ok('signed link downloads the file', open(dl.value.path(), 'rb').read() == b'spec' and dl.value.suggested_filename == 'spec.txt')
     owner.goto(BASE + f'#post?edit={pid}'); owner.wait_for_selector('.post-layout, .state-block')
     ok('owner is recognised and can edit', owner.locator('#post-form').count() == 1)
 
@@ -55,6 +59,7 @@ with sync_playwright() as p:
     buyer.wait_for_selector('.order-main')
     ok('second user joins, MOQ reached', '10 units' in buyer.inner_text('.stat-row'), buyer.inner_text('.stat-row'))
     buyer.reload(); buyer.wait_for_selector('.order-main')
+    ok('member can download but not remove', buyer.locator('[data-download]').count() == 1 and buyer.locator('[data-remove-attachment]').count() == 0)
     joined = buyer.evaluate("BP.state.memberships[0].joinedAt")
     ok('order has a real join date', isinstance(joined, (int, float)) and joined > 1e12, joined)
 
@@ -64,6 +69,10 @@ with sync_playwright() as p:
     owner.wait_for_timeout(1000)
     ok('message reaches the other user', 'Hello group' in owner.inner_text('#msg-shell'))
 
+    owner.goto(BASE + f'#order?id={pid}'); owner.wait_for_selector('[data-remove-attachment]')
+    owner.click('[data-remove-attachment]'); owner.get_by_role('button', name='Remove', exact=True).click()
+    owner.wait_for_selector('.attach-block', state='detached')
+    ok('owner removes the file and storage is freed', owner.evaluate("BP.data.storageUsage().then(u => u.used)") == 0)
     saved = buyer.evaluate("BP.data.saveProfile({location: 'Lahore', bio: 'Student'}).then(p => p.location)")
     ok('profile saves', saved == 'Lahore', saved)
     buyer.evaluate("BP.data.saveSettings({milestones:false,buyerMessages:true,sellerMessages:true,publicPosts:true})")
