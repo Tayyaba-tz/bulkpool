@@ -4,7 +4,7 @@ window.BP_CONFIG = {
      Leave empty for demo mode: sample data stays in this browser and anything that
      needs a server (sign in, one-time codes, verification, account deletion) reports
      that it is not connected instead of pretending to succeed. */
-  apiBase: '',
+  apiBase: 'http://127.0.0.1:8000',
 
   /* Address search.
      - provider 'geoapify' with an apiKey enables suggestions while typing.
