@@ -1,5 +1,5 @@
 """Guest-first behaviour, login/signup/forgot pages and demo isolation.
-Run the app first: cd ui && python3 -m http.server 8765"""
+Run the app first: python3 -m http.server 8765"""
 import re
 from playwright.sync_api import sync_playwright
 BASE='http://localhost:8765/index.html'
@@ -40,7 +40,7 @@ with sync_playwright() as p:
     pg.goto(BASE+'#login'); pg.wait_for_selector('.auth-page')
     ok('login is a standalone page (no app shell)', not pg.is_visible('.sidebar') and not pg.is_visible('.topbar') and not pg.is_visible('.footer'))
     t=pg.inner_text('.auth-main')
-    ok('login content (welcome, forgot, signup, demo, guest)', all(x in t for x in ['Welcome back.','Forgot password?','Create an account','or take a look around','Explore the local demo','No account needed','Continue browsing as a guest']))
+    ok('login content (welcome, forgot, signup, demo, guest)', all(x in t for x in ['Welcome back.','Forgot password?','Create an account','or take a look around','Explore the local demo','No account needed']))
     ok('illustration present', pg.locator('.auth-art-svg').count()==1)
     pg.click('#auth-form [type=submit]'); ok('empty login shows errors', pg.locator('.field-error').count()==2)
     pg.fill('#a-email','a@b.co'); pg.fill('#a-pass','whatever1'); pg.click('#auth-form [type=submit]'); pg.wait_for_selector('#auth-msg.is-error'); ok('login without server does not fake success', 'not connected' in pg.inner_text('#auth-msg') and 'login' in pg.url and pg.evaluate("document.body.dataset.mode")=='guest')
@@ -53,14 +53,14 @@ with sync_playwright() as p:
     pg.fill('#a-pass','abc'); ok('weak password meter', pg.get_attribute('#pw-meter','data-level')=='1' and 'Too short' in pg.inner_text('#pw-meter'))
     pg.fill('#a-pass','Abcdef12!x'); ok('strong password meter', pg.get_attribute('#pw-meter','data-level')=='3', pg.get_attribute('#pw-meter','data-level'))
     pg.fill('#a-name','Test User'); pg.fill('#a-email','t@u.co'); pg.check('#a-terms'); pg.click('#auth-form [type=submit]'); pg.wait_for_selector('#auth-msg.is-error'); ok('signup without server does not fake success', 'No account was created' in pg.inner_text('#auth-msg'))
-    pg.click('.auth-guest a'); pg.wait_for_selector('.pool-card'); ok('guest link returns to browsing', pg.url.endswith('#home'))
+    pg.goto(BASE+'#home'); pg.wait_for_selector('.pool-card'); ok('guest can return to browsing', pg.url.endswith('#home'))
     # ---- demo: separate sandbox
     pg.goto(BASE+'#participate?id=bp-2406'); pg.wait_for_selector('#explore-demo'); pg.click('#explore-demo'); pg.wait_for_selector('#part-form')
     ok('demo drops user back on the page they wanted', pg.evaluate("document.body.dataset.mode")=='demo' and 'participate' in pg.url, pg.url)
-    ok('demo banner with Exit demo', 'Local demo' in pg.inner_text('#mode-banner') and pg.is_visible('[data-action=exit-demo]'))
+    ok('no banner in demo', not pg.is_visible('#mode-banner'))
     ok('demo shows member shell (profile, no login buttons)', pg.is_visible('.profile-mini') and not pg.is_visible('.auth-buttons'))
     pg.fill('#qty','5'); pg.check('#consent'); pg.click('#part-form [type=submit]'); pg.wait_for_selector('.order-main'); ok('demo can act (join works locally)', '39 units' in pg.inner_text('.stat-row'))
-    pg.click('[data-action=exit-demo]'); pg.wait_for_selector('.pool-card'); ok('exit demo -> guest', pg.evaluate("document.body.dataset.mode")=='guest')
+    pg.goto(BASE+'#profile'); pg.wait_for_selector('#logout-btn'); pg.click('#logout-btn'); pg.wait_for_selector('.pool-card'); ok('exit demo -> guest', pg.evaluate("document.body.dataset.mode")=='guest')
     pg.goto(BASE+'#order?id=bp-2406'); pg.wait_for_selector('.order-main'); ok('demo changes do not leak into guest view (still 34)', '34 units' in pg.inner_text('.stat-row'), pg.inner_text('.stat-row'))
     pg.goto(BASE+'#demo'); pg.wait_for_selector('.pool-card'); pg.goto(BASE+'#order?id=bp-2406'); pg.wait_for_selector('.order-main'); ok('#demo link re-enters the sandbox, data kept (39)', '39 units' in pg.inner_text('.stat-row'), pg.inner_text('.stat-row'))
     pg.goto(BASE+'#login'); pg.wait_for_selector('.auth-context'); ok('login in demo explains switching', 'local demo' in pg.inner_text('.auth-context').lower())

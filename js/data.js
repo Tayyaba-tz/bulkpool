@@ -133,8 +133,8 @@
   D.refresh = async function () {
     if (!live()) return;
     const [me, pools, orders, convs] = await Promise.all([api.request('GET', '/me'), api.request('GET', '/pools'), api.request('GET', '/orders'), api.request('GET', '/conversations')]);
-    S.profile = { ...defaultProfile(), ...me, avatar: me.avatar || '' }; S.settings = { ...defaultSettings(), ...(me.settings || {}) };
-    S.pools = (pools.items || pools).map(normalizePool); S.memberships = (orders.items || orders).map((o) => ({ poolId: o.poolId, qty: o.quantity ?? o.qty, ref: o.ref, note: o.note || '', joinedAt: o.joinedAt ? Date.parse(o.joinedAt) : NOW() }));
+    S.profile = { ...defaultProfile(), ...me, id: String(me.id), avatar: me.avatar || '' }; S.settings = { ...defaultSettings(), ...(me.settings || {}) };
+    S.pools = (pools.items || pools).map(normalizePool); S.memberships = (orders.items || orders).map((o) => ({ poolId: o.poolId, qty: o.quantity ?? o.qty, ref: o.ref, note: o.note || '', joinedAt: typeof o.joinedAt === 'number' ? o.joinedAt : o.joinedAt ? Date.parse(o.joinedAt) : NOW() }));
     S.conversations = (convs.items || convs).map((c) => ({ id: String(c.id), name: c.name, sub: c.subtitle || '', initials: c.initials || U.initials(c.name), role: c.role || 'buyer', poolId: c.poolId, kind: c.kind || 'direct' }));
     S.convMeta = {}; (convs.items || convs).forEach((c) => { S.convMeta[String(c.id)] = { unread: c.unread || 0, muted: !!c.muted, archived: !!c.archived }; });
     BP.emit('change');
@@ -244,7 +244,7 @@
     if (!Number.isInteger(n) || n < 1 || n > 100000) throw validationError('Enter a whole number of units between 1 and 100,000.');
     const p = sel.pool(poolId); if (!p) throw validationError('This pool could not be found.');
     if (sel.isMine(p)) throw validationError('This is your own request. Edit it from the Overview page.');
-    if (live()) { await api.request('POST', `/pools/${encodeURIComponent(poolId)}/join`, { quantity: n, note }); await D.refresh(); return { pool: sel.pool(poolId), updated: !!sel.membership(poolId) }; }
+    if (live()) { const had = !!sel.membership(poolId); await api.request('POST', `/pools/${encodeURIComponent(poolId)}/join`, { quantity: n, note }); await D.refresh(); return { pool: sel.pool(poolId), updated: had }; }
     let m = sel.membership(poolId), updated = !!m;
     if (m) { p.qty += n - m.qty; logEvent(p, 'Demand updated', `A member changed their request to ${n} units`); m.qty = n; m.note = note; }
     else { m = { poolId, qty: n, ref: nextRef(), note, joinedAt: NOW() }; S.memberships.push(m); p.qty += n; p.members = (p.members || 0) + 1; logEvent(p, 'A member joined', `${n} units added to the pool`); }
@@ -260,12 +260,35 @@
     p.qty = Math.max(0, p.qty - m.qty); p.members = Math.max(0, (p.members || 1) - 1); logEvent(p, 'Demand updated', 'A member left the pool');
     S.memberships = S.memberships.filter((x) => x.poolId !== poolId); changed();
   };
+  /* Files go straight to storage through short-lived signed links, then the pool refers to them by id. */
+  async function uploadFiles(files, ids) {
+    for (const f of files) {
+      const t = await api.request('POST', '/uploads', { filename: f.name, size: f.size });
+      ids.push(t.id);
+      let res;
+      try { res = await fetch(t.uploadUrl, { method: t.method, headers: t.headers, body: f }); }
+      catch { throw validationError(`${f.name}: the upload failed. Check your connection and try again.`); }
+      if (!res.ok) throw validationError(`${f.name}: the upload was refused. Try again.`);
+      await api.request('POST', `/uploads/${t.id}/complete`);
+    }
+  }
+  D.storageUsage = () => (live() ? api.request('GET', '/me/storage') : Promise.resolve(null));
+  D.attachmentLink = (poolId, id) => api.request('GET', `/pools/${encodeURIComponent(poolId)}/attachments/${encodeURIComponent(id)}/link`);
+  D.removeAttachment = async (poolId, id) => { await api.request('DELETE', `/pools/${encodeURIComponent(poolId)}/attachments/${encodeURIComponent(id)}`); await D.refresh(); };
   D.savePool = async function (payload, editId) {
     if (S.mode === 'guest') throw authRequired('post a request');
     const base = { name: payload.name.trim(), description: payload.description.trim(), subtitle: payload.description.trim().split(/(?<=[.!?])\s/)[0].slice(0, 90), link: payload.link || '', cat: payload.cat, qty: payload.qty, moqRange: payload.moqRange, goal: payload.goal, tiers: payload.tiers, locationLabel: payload.locationLabel, city: payload.city || payload.locationLabel.split(',')[0].trim(), lat: payload.lat, lng: payload.lng, deadlineDate: payload.deadlineDate, tracking: payload.tracking };
     if (live()) {
-      const fd = new FormData(); fd.append('data', JSON.stringify(base)); (payload.files || []).forEach((f) => fd.append('files', f, f.name));
-      const res = await api.request(editId ? 'PATCH' : 'POST', editId ? `/pools/${encodeURIComponent(editId)}` : '/pools', fd); await D.refresh(); return sel.pool(res && res.id) || null;
+      const uploadIds = []; let res;
+      try {
+        await uploadFiles(payload.files || [], uploadIds);
+        const fd = new FormData(); fd.append('data', JSON.stringify({ ...base, uploadIds }));
+        res = await api.request(editId ? 'PATCH' : 'POST', editId ? `/pools/${encodeURIComponent(editId)}` : '/pools', fd);
+      } catch (e) {
+        await Promise.allSettled(uploadIds.map((id) => api.request('DELETE', `/uploads/${id}`)));
+        throw e;
+      }
+      await D.refresh(); return sel.pool(res && res.id) || null;
     }
     const attachments = (payload.files || []).map((f) => ({ name: f.name, size: f.size, type: f.type }));
     if (editId) {
@@ -312,7 +335,7 @@
 
   D.saveProfile = async (patch) => {
     if (S.mode === 'guest') throw authRequired('edit your profile');
-    if (live()) { const me = await api.request('PATCH', '/me', patch); S.profile = { ...S.profile, ...me }; BP.emit('change'); return S.profile; }
+    if (live()) { const me = await api.request('PATCH', '/me', patch); S.profile = { ...S.profile, ...me, id: String(me.id) }; BP.emit('change'); return S.profile; }
     S.profile = { ...S.profile, ...patch }; changed(['profile']); return S.profile;
   };
   D.saveSettings = async (settings) => {
@@ -330,7 +353,7 @@
   /* ---------- auth and verification (server required) ---------- */
   const setSession = async (res) => {
     S.session = { token: res.token, user: res.user }; U.write(K('session'), S.session); syncMode();
-    if (res.user) S.profile = { ...defaultProfile(), ...res.user };
+    if (res.user) S.profile = { ...defaultProfile(), ...res.user, id: String(res.user.id) };
     S.notifRead = U.read(K('notifRead')) || []; BP.emit('session');
     await D.refresh();
   };

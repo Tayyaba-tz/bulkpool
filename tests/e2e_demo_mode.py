@@ -1,4 +1,4 @@
-"""End-to-end tests for demo mode. Run the app first: cd ui && python3 -m http.server 8765
+"""End-to-end tests for demo mode. Run the app first: python3 -m http.server 8765
 Then: pip install playwright && playwright install chromium && python3 tests/e2e_demo_mode.py"""
 import json, re
 from playwright.sync_api import sync_playwright
