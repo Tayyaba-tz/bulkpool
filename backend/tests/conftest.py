@@ -12,6 +12,7 @@ from pathlib import Path
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 _TEST_DB_DIR = Path(tempfile.mkdtemp(prefix="bulkpool_test_"))
 os.environ["DATABASE_URL"] = f"sqlite:///{(_TEST_DB_DIR / 'test.db').as_posix()}"
+os.environ["UPLOAD_DIR"] = str(_TEST_DB_DIR / "uploads")
 os.environ["SECRET_KEY"] = "test-only-secret-key-at-least-32-characters-long-0123456789"
 os.environ["ACCESS_TOKEN_MINUTES"] = "60"
 

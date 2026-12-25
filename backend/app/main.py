@@ -1,5 +1,7 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from .core.config import settings
 from .routers import auth, profile, pools, quotes, messages
 
@@ -11,6 +13,14 @@ app.include_router(profile.router)
 app.include_router(pools.router)
 app.include_router(quotes.router)
 app.include_router(messages.router)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    """Return a single readable message so the frontend can show it directly."""
+    first = exc.errors()[0]
+    return JSONResponse(status_code=422, content={"detail": first["msg"]})
+
 
 @app.get("/")
 def home():

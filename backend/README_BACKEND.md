@@ -22,13 +22,29 @@ the local default; set `DATABASE_URL` to PostgreSQL or TiDB for deployment.
 
 ### Existing local database
 
-An existing SQLite database that already has the tables can adopt migrations without
-touching its data:
+An existing SQLite database that already has the original 8 tables can adopt migrations
+without touching its data:
 
 ```powershell
-alembic stamp head
+alembic stamp 0001_initial   # only if not already stamped
+alembic upgrade head         # applies 0002_pool_details
 alembic check
 ```
+
+### Pool API contract (live frontend)
+
+`POST /pools` and `PATCH /pools/{id}` accept `multipart/form-data` with:
+- `data`: JSON string of pool fields (`name`, `description`, `subtitle`, `link`, `cat`,
+  `qty`, `moqRange`, `goal`, `tiers`, `locationLabel`, `city`, `lat`, `lng`,
+  `deadlineDate`, `tracking`); JSON request bodies also remain supported.
+- `files`: 0–8 uploads (`MAX_UPLOAD_MB=20` each; allowed extensions and other limits
+  are in `.env.example`). Validated by extension, size and content signature, stored
+  under randomized names in `UPLOAD_DIR`, downloadable only by pool owner/members via
+  `GET /pools/{id}/attachments/{attachment_id}`. A thumbnail data URI is generated
+  from the first uploaded image.
+
+`PATCH` updates pool fields, tiers and (when provided) attachments; it never changes
+membership totals because the frontend edit form submits total pool quantity.
 
 ## Tests
 
@@ -39,24 +55,23 @@ python -m pytest -q
 Tests run against an isolated temporary SQLite database created from the Alembic
 migrations, so your local `bulkpool.db` is never touched.
 
-## Implemented local MVP (behavior verified by tests)
+## Implemented local MVP (behavior verified by 18 pytest tests)
 - Signup/login with Argon2 password hashing and JWT bearer tokens
 - GET/PATCH/DELETE `/me` (deactivation only)
-- Create/list/get/edit pools, join/update membership and leave before MOQ
-- Server-side MOQ status and order listing
+- Multipart `POST/PATCH /pools` matching the frontend form, including persisted
+  `link`, `tiers`, `moqRange`, `tracking`, attachment metadata and image thumbnails
+- Join/update membership, leave before MOQ, server-side status, order listing
 - Supplier quote tiers and landed unit-price estimate
 - Conversations, member checks, messages, read position and WebSocket broadcast
 
 ## Known gaps (not disguised as complete)
-- Frontend live-mode contract mismatches remain: multipart `POST/PATCH /pools`,
-  `/me/settings` persistence, chat ID format, `/support/disputes`, unread counts,
-  consent capture, quote UI, frontend WebSocket client.
+- Frontend live-mode contract mismatches still open: `/me/settings` persistence,
+  `PATCH /me` email/avatar, chat ID format and unread counts, `POST /support/disputes`,
+  consent sent from UI, quote UI, frontend WebSocket client, `Expired` in frontend.
 - SQLite is the local default. Set `DATABASE_URL` (and install the matching driver)
-  for PostgreSQL/TiDB before deployment.
-- Email OTP, password reset, phone OTP, account export, secure file uploads,
-  persistent refresh/revocation, login lockouts and robust WebSocket authentication
-  are not implemented; these endpoints return explicit 501 responses.
-- Concurrency-safe joins (`SELECT ... FOR UPDATE`) and database migrations for
-  future schema changes are next steps.
+  for PostgreSQL/TiDB before deployment. Uploads use local disk (use S3/R2 in production).
+- Email OTP, password reset, phone OTP, account export, persistent refresh/revocation
+  and login lockouts are not implemented; these endpoints return explicit 501 responses.
+- Concurrency-safe joins (`SELECT ... FOR UPDATE`) are planned for Step 4.
 - This is a development MVP, not production-ready. Never commit `.env`, database
-  files, or secrets.
+  files, uploads, or secrets.

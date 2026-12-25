@@ -22,6 +22,9 @@ DEFAULT_CORS_ORIGINS = (
     "http://127.0.0.1:5000",
     "https://bulkpool.vercel.app",
 )
+DEFAULT_ALLOWED_UPLOAD_EXT = frozenset(
+    {"jpg", "jpeg", "png", "webp", "gif", "mp4", "webm", "pdf", "doc", "docx", "txt"}
+)
 
 
 def _normalise_sqlite_url(url: str) -> str:
@@ -40,6 +43,10 @@ class Settings:
     secret_key: str
     access_token_minutes: int
     cors_origins: tuple[str, ...]
+    upload_dir: Path
+    max_upload_mb: int
+    max_upload_files: int
+    allowed_upload_ext: frozenset[str]
 
 
 def load_settings() -> Settings:
@@ -69,11 +76,35 @@ def load_settings() -> Settings:
     else:
         origins = tuple(x.strip() for x in raw_origins.split(",") if x.strip())
 
+    raw_max_mb = os.getenv("MAX_UPLOAD_MB", "20").strip()
+    raw_max_files = os.getenv("MAX_UPLOAD_FILES", "8").strip()
+    try:
+        max_upload_mb = int(raw_max_mb)
+        max_upload_files = int(raw_max_files)
+    except ValueError as exc:
+        raise RuntimeError("MAX_UPLOAD_MB and MAX_UPLOAD_FILES must be positive integers.") from exc
+    if max_upload_mb <= 0 or max_upload_files <= 0:
+        raise RuntimeError("MAX_UPLOAD_MB and MAX_UPLOAD_FILES must be positive integers.")
+
+    raw_ext = os.getenv("ALLOWED_UPLOAD_EXT")
+    allowed_ext = (
+        frozenset(x.strip().lower().lstrip(".") for x in raw_ext.split(",") if x.strip())
+        if raw_ext is not None
+        else DEFAULT_ALLOWED_UPLOAD_EXT
+    )
+    upload_dir = Path(os.getenv("UPLOAD_DIR", str(BASE_DIR / "uploads")).strip())
+    if not upload_dir.is_absolute():
+        upload_dir = (BASE_DIR / upload_dir).resolve()
+
     return Settings(
         database_url=database_url,
         secret_key=secret_key,
         access_token_minutes=access_token_minutes,
         cors_origins=origins,
+        upload_dir=upload_dir,
+        max_upload_mb=max_upload_mb,
+        max_upload_files=max_upload_files,
+        allowed_upload_ext=allowed_ext,
     )
 
 
