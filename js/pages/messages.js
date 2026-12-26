@@ -79,6 +79,12 @@ ${p ? `<div class="context-bar"><span>${c.kind === 'group' ? 'Product group' : '
     root = v;
     paintLists(); paintChat(); if (MS.active && sel.unread(MS.active)) D.setConvMeta(MS.active, { unread: 0 }).then(() => { paintLists(); BP.updateChrome(); });
     if (BP.isLive() && MS.active) D.loadMessages(MS.active).then(() => paintChat()).catch(() => {});
+    clearInterval(MS.timer);
+    MS.timer = setInterval(async () => {
+      if (!location.hash.startsWith('#messages')) return clearInterval(MS.timer);
+      if (!BP.isLive() || !MS.active || document.hidden) return;
+      try { if (await D.loadMessages(MS.active, true)) paintChat(); } catch { /* retry next tick */ }
+    }, 4000);
     const upd = U.debounce(paintLists, 120);
     v.oninput = (e) => { if (e.target.id === 'msg-search') { MS.q = e.target.value; upd(); } else if (e.target.id === 'msg-input') { MS.drafts[MS.active] = e.target.value; e.target.style.height = 'auto'; e.target.style.height = Math.min(e.target.scrollHeight, 140) + 'px'; } };
     v.onkeydown = (e) => { if (e.target.id === 'msg-input' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#composer', v).requestSubmit(); } };

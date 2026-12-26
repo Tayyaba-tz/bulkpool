@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: bulkpool-api
+    runtime: docker
+    rootDir: backend
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - { key: DATABASE_URL, sync: false }
+      - { key: SECRET_KEY, generateValue: true }
+      - { key: CORS_ORIGINS, value: "https://bulkpool.vercel.app" }
+      - { key: FRONTEND_URL, value: "https://bulkpool.vercel.app" }
+      - { key: PUBLIC_API_URL, sync: false }
+      - { key: TRUST_PROXY_HEADERS, value: "true" }

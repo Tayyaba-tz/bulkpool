@@ -29,6 +29,9 @@ DEFAULT_ALLOWED_UPLOAD_EXT = frozenset(
 
 def _normalise_sqlite_url(url: str) -> str:
     """Resolve relative SQLite paths against backend/ regardless of working directory."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
     if not url.startswith("sqlite:///"):
         return url
     path = url[len("sqlite:///"):]

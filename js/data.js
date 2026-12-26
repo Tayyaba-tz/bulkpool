@@ -238,13 +238,13 @@
   D.ensureGroup = (p) => { ensureGroup(p); changed(['conversations', 'chats']); };
   function logEvent(p, title, detail) { p.log = p.log || []; p.log.push({ title, detail, at: NOW() }); if (p.qty >= p.goal && !p.metAt) { p.metAt = NOW(); } }
 
-  D.joinPool = async function (poolId, qty, note = '') {
+  D.joinPool = async function (poolId, qty, note = '', consent = true) {
     if (S.mode === 'guest') throw authRequired('join a pool');
     const n = Number(qty);
     if (!Number.isInteger(n) || n < 1 || n > 100000) throw validationError('Enter a whole number of units between 1 and 100,000.');
     const p = sel.pool(poolId); if (!p) throw validationError('This pool could not be found.');
     if (sel.isMine(p)) throw validationError('This is your own request. Edit it from the Overview page.');
-    if (live()) { const had = !!sel.membership(poolId); await api.request('POST', `/pools/${encodeURIComponent(poolId)}/join`, { quantity: n, note }); await D.refresh(); return { pool: sel.pool(poolId), updated: had }; }
+    if (live()) { const had = !!sel.membership(poolId); await api.request('POST', `/pools/${encodeURIComponent(poolId)}/join`, { quantity: n, note, consent }); await D.refresh(); return { pool: sel.pool(poolId), updated: had }; }
     let m = sel.membership(poolId), updated = !!m;
     if (m) { p.qty += n - m.qty; logEvent(p, 'Demand updated', `A member changed their request to ${n} units`); m.qty = n; m.note = note; }
     else { m = { poolId, qty: n, ref: nextRef(), note, joinedAt: NOW() }; S.memberships.push(m); p.qty += n; p.members = (p.members || 0) + 1; logEvent(p, 'A member joined', `${n} units added to the pool`); }
@@ -303,10 +303,13 @@
     return c.id;
   };
   D.organizerConversation = (p) => D.ensureConversation({ id: `org:${p.id}`, name: p.owner, sub: `Organizer · ${p.name}`, initials: U.initials(p.owner), role: 'seller', poolId: p.id, kind: 'direct' });
-  D.loadMessages = async (id) => {
-    if (!live() || (S.chats[id] && S.chats[id].__loaded)) return;
+  D.loadMessages = async (id, force) => {
+    if (!live() || (!force && S.chats[id] && S.chats[id].__loaded)) return false;
+    const old = S.chats[id] || [], seen = old.filter((m) => m.state === 'sent').map((m) => m.id).join();
     const res = await api.request('GET', `/conversations/${encodeURIComponent(id)}/messages`);
-    S.chats[id] = (res.items || res).map((m) => ({ id: String(m.id), text: m.text, mine: !!m.mine, at: Date.parse(m.createdAt || m.at) || NOW(), state: 'sent' })); S.chats[id].__loaded = true; BP.emit('change');
+    S.chats[id] = (res.items || res).map((m) => ({ id: String(m.id), text: m.text, mine: !!m.mine, at: Date.parse(m.createdAt || m.at) || NOW(), state: 'sent' })); S.chats[id].__loaded = true;
+    if (force && seen === S.chats[id].map((m) => m.id).join()) { S.chats[id] = old; return false; }
+    S.chats[id].push(...old.filter((m) => m.state === 'sending' || m.state === 'failed')); BP.emit('change'); return true;
   };
   D.sendMessage = async (convId, text) => {
     if (S.mode === 'guest') throw authRequired('send messages');

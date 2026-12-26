@@ -8,6 +8,7 @@ from fastapi import HTTPException, Request
 from starlette.datastructures import UploadFile
 from pydantic import ValidationError
 from sqlalchemy import func
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from ..core.upload import remove_stored, validate_and_store
@@ -81,7 +82,9 @@ def replace_attachments(db: Session, pool: Pool, metadata: list[dict]) -> None:
     for row in existing:
         db.delete(row)
     db.flush()
-    remove_stored(pool.id, old_names)
+    pool_id = pool.id
+    # Delete old files only once the new records are safely committed.
+    event.listen(db, "after_commit", lambda _s: remove_stored(pool_id, old_names), once=True)
     for item in metadata:
         db.add(
             PoolAttachment(

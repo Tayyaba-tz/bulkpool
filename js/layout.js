@@ -6,7 +6,7 @@
   BP.actions = BP.actions || {};
   BP.registerPage = (name, def) => { pages[name] = def; };
 
-  const ALIAS = { home: 'home', overview: 'home', messages: 'messages', orders: 'orders', order: 'order', participate: 'participate', map: 'map', about: 'about', profile: 'profile', post: 'post', login: 'login', signup: 'signup', register: 'signup', forgot: 'forgot', 'forgot-password': 'forgot', demo: 'demo', help: 'help', dispute: 'help', verify: 'verify', settings: 'settings' };
+  const ALIAS = { 'reset-password': 'reset-password', quotes: 'quotes', home: 'home', overview: 'home', messages: 'messages', orders: 'orders', order: 'order', participate: 'participate', map: 'map', about: 'about', profile: 'profile', post: 'post', login: 'login', signup: 'signup', register: 'signup', forgot: 'forgot', 'forgot-password': 'forgot', demo: 'demo', help: 'help', dispute: 'help', verify: 'verify', settings: 'settings' };
   const CRUMB = { home: 'Overview', messages: 'Messages', orders: 'Current orders', order: 'Order info', participate: 'Participate', map: 'Demand map', about: 'About us', profile: 'My profile', post: 'Post a request', login: 'Log in', signup: 'Create account', forgot: 'Reset password', demo: 'Local demo', help: 'Get Help / Dispute', verify: 'Verification', settings: 'Settings', notfound: 'Page not found' };
   /* Browsing is open to everyone. These screens save or reveal personal data, so they need an account (or the local demo). */
   const PROTECTED = ['participate', 'post', 'messages', 'orders', 'profile', 'verify', 'settings'];

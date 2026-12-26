@@ -338,7 +338,7 @@ def test_authorization_mass_assignment_and_security_headers(client: TestClient, 
 
     # Email change resets verification.
     client.post("/auth/otp/verify", json={"email": "mallory@example.com", "code": "123456"})
-    changed = client.patch("/me", headers=headers, json={"email": "mallory.new@example.com"})
+    changed = client.patch("/me", headers=headers, json={"email": "mallory.new@example.com", "currentPassword": "StrongPass123!"})
     assert changed.status_code == 200 and changed.json()["emailVerified"] is False
 
     login = client.post("/auth/login", json={"email": "mallory.new@example.com", "password": "StrongPass123!"})

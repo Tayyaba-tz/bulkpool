@@ -63,6 +63,7 @@ class PhoneConfirmIn(BaseModel):
 
 
 class ProfilePatch(BaseModel):
+    currentPassword: Optional[str] = Field(default=None, max_length=128)
     name: Optional[str] = Field(default=None, min_length=2, max_length=100)
     email: Optional[EmailStr] = None
     phone: Optional[str] = Field(default=None, max_length=40)

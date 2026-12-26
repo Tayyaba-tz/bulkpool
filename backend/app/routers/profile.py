@@ -20,6 +20,8 @@ from ..services import rate_limit
 from ..services.accounts import apply_profile_patch, apply_settings
 from .auth import user_payload
 
+from ..security import verify_password
+
 router = APIRouter(tags=["Profile"])
 
 SMS_NOT_CONFIGURED = (
@@ -42,6 +44,9 @@ def patch_me(
     db: Session = Depends(get_db),
 ):
     old_email, old_phone = user.email, user.phone
+    if data.email and str(data.email).lower() != old_email:
+        if not verify_password(data.currentPassword or "", user.password_hash):
+            raise HTTPException(403, "Enter your current password to change your email")
     updated = apply_profile_patch(db, user, data)
     fields = data.model_dump(exclude_unset=True)
     email_changed = "email" in fields and str(fields["email"]).lower() != old_email
@@ -66,6 +71,8 @@ def change_password(
 def delete_me(user=Depends(current_user), db: Session = Depends(get_db)):
     """Soft deactivate; revoke all sessions while keeping historical group data intact."""
     user.active = False
+    user.email = f"deleted-{user.id}@deleted.invalid"
+    user.name, user.phone = "Deleted user", ""
     db.commit()
     auth_service.revoke_all_sessions(db, user.id)
     return {"message": "Account deactivated"}

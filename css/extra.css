@@ -4431,3 +4431,7 @@ body.sidebar-collapsed .sidebar .guest-card {
 #mode-banner .banner-actions {
   flex: none
 }
+
+/* Hidden until an SMS provider is set up. Delete these two rules to re-enable. */
+#phone-form > * { display: none; }
+#phone-form::after { content: "Phone verification is coming soon."; }

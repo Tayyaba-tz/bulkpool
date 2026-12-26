@@ -25,5 +25,5 @@ window.BP_CONFIG = {
 /* Local development: serving the frontend on port 5500 connects it to the local backend.
    For a deployed site, set apiBase above to your backend's HTTPS URL. */
 if (['localhost', '127.0.0.1'].includes(location.hostname) && location.port === '5500') {
-  window.BP_CONFIG.apiBase = 'http://127.0.0.1:8000';
+  window.BP_CONFIG.apiBase = 'http://127.0.0.1:8765';
 }

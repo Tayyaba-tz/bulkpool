@@ -32,6 +32,8 @@ from ..services.pools import (
 from ..services.realtime import get_hub, pool_channel, publish
 from ..services.uploads import consume_uploads
 
+from ..security import optional_user
+
 router = APIRouter(tags=["Pools and Orders"])
 _pool_locks_guard = threading.Lock()
 _pool_locks: dict[int, threading.RLock] = {}
@@ -96,18 +98,29 @@ def _commit_or_cleanup(db: Session, pool_id: int, storage_names: list[str]) -> N
         raise
 
 
+def _visible(data: dict, viewer) -> dict:
+    """Participant names are only shown to signed-in users."""
+    if viewer is None:
+        data["participants"] = [{**m, "name": "Member"} for m in data["participants"]]
+    return data
+
+
 @router.get("/pools")
 def list_pools(
     search: str | None = None,
     city: str | None = None,
+    limit: int = 500,
+    offset: int = 0,
     db: Session = Depends(get_db),
+    viewer=Depends(optional_user),
 ):
     query = db.query(Pool)
     if search:
         query = query.filter(Pool.name.ilike(f"%{search}%"))
     if city:
         query = query.filter(Pool.city.ilike(f"%{city}%"))
-    return {"items": [pool_out(p, db) for p in query.order_by(Pool.created_at.desc()).all()]}
+    rows = query.order_by(Pool.created_at.desc()).offset(max(offset, 0)).limit(min(max(limit, 1), 500)).all()
+    return {"items": [_visible(pool_out(p, db), viewer) for p in rows]}
 
 
 @router.post("/pools", status_code=200)
@@ -140,8 +153,8 @@ async def create_pool(
 
 
 @router.get("/pools/{pool_id}")
-def get_pool(pool_id: int, db: Session = Depends(get_db)):
-    return pool_out(_require_pool(db, pool_id), db)
+def get_pool(pool_id: int, db: Session = Depends(get_db), viewer=Depends(optional_user)):
+    return _visible(pool_out(_require_pool(db, pool_id), db), viewer)
 
 
 @router.patch("/pools/{pool_id}")
@@ -158,6 +171,10 @@ async def edit_pool(
     data, files = await parse_pool_request(request)
     apply_pool_data(pool, data)
     sync_tiers(db, pool, data.tiers)
+    mine = db.query(Membership).filter_by(pool_id=pool.id, user_id=user.id).first()
+    if mine and "qty" in data.model_fields_set:
+        mine.quantity = data.qty
+        db.flush()
     metadata, upload_thumb = consume_uploads(db, user, pool.id, data.uploadIds)
     if files:
         direct_meta, direct_thumb = await handle_pool_files(pool.id, files)
@@ -221,9 +238,10 @@ def join_pool(
             .filter(Membership.pool_id == pool_id)
             .scalar()
         )
-        if total >= pool.goal or date.fromisoformat(pool.deadline_date) < date.today():
-            raise HTTPException(409, "This pool is no longer accepting members")
         membership = db.query(Membership).filter_by(pool_id=pool_id, user_id=user.id).first()
+        closed = total >= pool.goal and (membership is None or data.quantity < membership.quantity)
+        if closed or date.fromisoformat(pool.deadline_date) < date.today():
+            raise HTTPException(409, "This pool is no longer accepting members")
         if membership:
             membership.quantity = data.quantity
             membership.note = data.note

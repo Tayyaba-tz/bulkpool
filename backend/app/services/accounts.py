@@ -31,6 +31,7 @@ def apply_profile_patch(db: Session, user: User, data: ProfilePatch) -> User:
     """Apply supported profile fields with server-enforced verification rules."""
     fields = data.model_dump(exclude_unset=True)
     email = fields.pop("email", None)
+    fields.pop("currentPassword", None)
     email_verified = fields.pop("emailVerified", None)
     phone_verified = fields.pop("phoneVerified", None)
     phone = fields.get("phone")

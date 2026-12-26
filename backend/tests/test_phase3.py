@@ -55,6 +55,7 @@ def test_profile_settings_and_supported_fields_persist(client: TestClient, auth_
         headers=headers,
         json={
             "email": "new.email@example.com",
+            "currentPassword": "StrongPass123!",
             "phone": "+92 300 1112223",
             "location": "Clifton, Karachi",
             "bio": "Organizer",
@@ -77,7 +78,7 @@ def test_profile_settings_and_supported_fields_persist(client: TestClient, auth_
         "/me", headers=headers, json={"avatar": "data:image/jpeg;base64," + base64.b64encode(b"<html>").decode()}
     ).status_code == 422
     auth_headers("Other", "other@example.com")
-    assert client.patch("/me", headers=headers, json={"email": "other@example.com"}).status_code == 409
+    assert client.patch("/me", headers=headers, json={"email": "other@example.com", "currentPassword": "StrongPass123!"}).status_code == 409
     assert client.patch("/me", headers=headers, json={"avatar": ""}).status_code == 200
     assert client.get("/me", headers=headers).json()["avatar"] == ""
 
