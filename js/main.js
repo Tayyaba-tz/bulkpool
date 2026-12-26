@@ -3,7 +3,7 @@
   async function start() {
     BP.initChrome();
     try { await BP.data.init(); } catch (e) { console.error(e); }
-    if (!location.hash) { location.replace(BP.data.isLoggedIn() ? '#home' : '#login'); }
+    if (!location.hash) { location.replace('#home'); }
     await BP.render();
     BP.updateChrome();
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

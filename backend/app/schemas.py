@@ -112,6 +112,11 @@ class PoolTierIn(BaseModel):
     unitPrice: float = Field(gt=0, le=1_000_000)
 
 
+class UploadIn(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    size: int = Field(gt=0, le=200 * 1024 * 1024)
+
+
 class PoolDataIn(BaseModel):
     """Pool fields sent either as JSON or as the `data` field of a multipart request."""
 
@@ -130,6 +135,7 @@ class PoolDataIn(BaseModel):
     lng: Optional[float] = Field(default=None, ge=-180, le=180)
     deadlineDate: date
     tracking: Literal[*TRACKING] = "Community updates"
+    uploadIds: list[str] = Field(default_factory=list, max_length=8)
 
     @field_validator("link")
     @classmethod

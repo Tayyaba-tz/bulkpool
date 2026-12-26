@@ -1,1 +1,14 @@
-bulkpool project info.docx
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.db
+*.sqlite3
+uploads/
+*.dump
+*.gpg
+.local_outbox/
+*.docx

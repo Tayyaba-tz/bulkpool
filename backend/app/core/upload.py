@@ -6,8 +6,11 @@ under a randomized name. User-supplied filenames are never used as filesystem pa
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import io
 import os
+import time
 import uuid
 from pathlib import Path
 
@@ -16,6 +19,43 @@ from starlette.datastructures import UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .config import settings
+
+CONTENT_TYPES = {
+    "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp",
+    "gif": "image/gif", "mp4": "video/mp4", "webm": "video/webm", "pdf": "application/pdf",
+    "doc": "application/msword",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "txt": "text/plain",
+}
+
+
+def content_type_for(ext: str) -> str:
+    return CONTENT_TYPES.get(ext.lower(), "application/octet-stream")
+
+
+def sign_url(method: str, path: str, expires: int) -> str:
+    message = f"{method.upper()}:{path}:{expires}".encode("utf-8")
+    return hmac.new(settings.secret_key.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
+
+def verify_signature(method: str, path: str, expires: int, signature: str) -> None:
+    if expires < int(time.time()):
+        raise HTTPException(403, "Link has expired.")
+    expected = sign_url(method, path, expires)
+    if not hmac.compare_digest(expected, signature or ""):
+        raise HTTPException(403, "Invalid link signature.")
+
+
+def validate_file_bytes(filename: str, data: bytes) -> tuple[str, str, str]:
+    """Return (safe filename, ext, content_type) after validating real content."""
+    safe = safe_filename(filename)
+    ext = Path(safe).suffix.lower().lstrip(".")
+    if ext not in settings.allowed_upload_ext:
+        raise HTTPException(400, f"{safe}: this file type is not supported.")
+    if not data or len(data) > settings.max_upload_mb * 1024 * 1024:
+        raise HTTPException(400, f"{safe}: file is empty or larger than {settings.max_upload_mb} MB.")
+    _validate_content(ext, data)
+    return safe, ext, content_type_for(ext)
 
 IMAGE_EXTS = frozenset({"jpg", "jpeg", "png", "webp", "gif"})
 IMAGE_FORMATS = {

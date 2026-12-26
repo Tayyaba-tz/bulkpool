@@ -52,14 +52,30 @@
 <div class="stat-row"><div><span>Collective demand</span><strong>${p.qty} units</strong></div><div><span>Supplier MOQ</span><strong>${p.goal} units</strong></div><div><span>Bulk price est.</span><strong>${price != null ? U.money(price) + ' / unit' : 'Not provided'}</strong></div></div>
 ${tiers.length ? `<div class="tier-table"><h3>Price breaks</h3><table><thead><tr><th scope="col">From quantity</th><th scope="col">Unit price</th></tr></thead><tbody>${tiers.map((t) => `<tr class="${act && act.minQty === t.minQty ? 'active' : ''}"><td>${t.minQty}+ units</td><td>${U.money(t.unitPrice)}${act && act.minQty === t.minQty ? ' <em>current tier</em>' : ''}</td></tr>`).join('')}</tbody></table><small>Estimates entered by the organizer. Final prices come from the supplier.</small></div>` : ''}
 <div class="progress-panel"><div class="progress-top"><span>Current pool progress</span><strong>${pc}% · ${left} unit${left === 1 ? '' : 's'} to MOQ</strong></div><div class="progress-track big" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pc}" aria-label="Pool progress"><div class="progress-fill ${pc >= 90 ? 'green-fill' : ''}" style="width:${pc}%"></div></div><div class="progress-foot">${left ? `${left} more unit${left === 1 ? '' : 's'} unlock the supplier quote` : 'MOQ reached. Members can review the next step.'} · ${esc(U.daysLeftLabel(p.deadlineDate))}</div></div>
+${BP.isLive() && (m || own) && (p.attachments || []).length ? `<div class="attach-block"><h3>Reference files</h3><ul class="file-list">${p.attachments.map((a) => `<li><span class="file-thumb">${icon('file')}</span><span class="file-meta"><strong>${esc(a.name)}</strong><small>${U.fmtBytes(a.size)}</small></span><button type="button" class="btn btn-outline btn-small" data-download="${esc(String(a.id))}">Download</button>${own ? `<button type="button" class="icon-btn" data-remove-attachment="${esc(String(a.id))}" aria-label="Remove ${esc(a.name)}">${icon('trash')}</button>` : ''}</li>`).join('')}</ul></div>` : ''}
 <div class="timeline-block"><h3>Pool activity</h3><p class="sub">What happens next</p><ol class="timeline">${sel.activity(p).map((a) => `<li class="${a.done ? 'done' : ''}"><i></i><div><strong>${esc(a.title)}</strong><small>${esc(a.detail)}${a.at ? ' · ' + esc(U.fmtDate(new Date(a.at).toISOString())) : ''}</small></div></li>`).join('')}</ol></div></section>
 <aside class="order-side"><section class="card side-card"><div class="side-title">Pool organizer</div><div class="person-row">${ui.avatar(p.owner, '')}<div><strong>${esc(own ? 'You' : p.owner)}</strong><small>Community organizer</small></div>${own ? '<span class="owner-badge">Organizer</span>' : ''}</div>${own ? '' : `<button class="btn btn-outline full" type="button" data-message-organizer="${esc(p.id)}">${icon('chat')} Message organizer</button>`}</section>
 <section class="card side-card"><div class="side-title">Participants <span>${p.members || 0} member${p.members === 1 ? '' : 's'} · ${p.qty} units</span></div>${(p.participants || []).map((x) => `<div class="person-row compact">${ui.avatar(x.name, '')}<div><strong>${esc(x.name)}</strong><small>${x.qty} units requested</small></div></div>`).join('')}${m ? `<div class="person-row compact">${ui.avatar(sel.me().name, sel.me().avatar)}<div><strong>You</strong><small>${m.qty} units requested</small></div></div>` : ''}${otherCount > 0 ? `<div class="person-row compact">${ui.avatar('+' + otherCount, '')}<div><strong>+${otherCount} more member${otherCount === 1 ? '' : 's'}</strong><small>${others} units requested</small></div></div>` : ''}${m || own ? `<a class="btn btn-outline btn-small full" href="#messages?chat=${encodeURIComponent('group:' + p.id)}" data-group="${esc(p.id)}">${icon('chat')} Open group chat</a>` : `<p class="muted-note">Join this pool to unlock the group chat.</p>`}</section>
 <section class="card side-card note-card"><div class="side-title">What joining means</div><p>Joining adds your demand to the group total. It is not a payment and it does not buy anything. Members review the supplier quote together after MOQ.</p></section></aside></div>`;
   }
   function orderMount(v) {
-    v.onclick = (e) => {
+    v.onclick = async (e) => {
+      const poolId = new URLSearchParams(location.hash.split('?')[1] || '').get('id');
+      const dl = e.target.closest('[data-download]');
+      if (dl) {
+        try { const link = await D.attachmentLink(poolId, dl.dataset.download); location.assign(link.url); }
+        catch (er) { ui.error(ui.friendlyError(er)); }
+        return;
+      }
+      const rm = e.target.closest('[data-remove-attachment]');
+      if (rm) {
+        if (!(await ui.confirm({ title: 'Remove this file?', body: '<p>Pool members will no longer be able to download it.</p>', confirmLabel: 'Remove', danger: true }))) return;
+        try { await D.removeAttachment(poolId, rm.dataset.removeAttachment); ui.success('The file was removed.'); BP.rerender(); }
+        catch (er) { ui.error(ui.friendlyError(er)); }
+        return;
+      }
       const m = e.target.closest('[data-message-organizer]');
+      if (m && D.mode() === 'guest') { BP.requireLogin('message', location.hash); return; }
       if (m) { const p = sel.pool(m.dataset.messageOrganizer); const id = D.organizerConversation(p); BP.go('#messages?chat=' + encodeURIComponent(id)); return; }
       const g = e.target.closest('[data-group]'); if (g) { const p = sel.pool(g.dataset.group); D.ensureGroup(p); }
     };

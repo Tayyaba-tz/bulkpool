@@ -4,7 +4,7 @@ window.BP_CONFIG = {
      Leave empty for demo mode: sample data stays in this browser and anything that
      needs a server (sign in, one-time codes, verification, account deletion) reports
      that it is not connected instead of pretending to succeed. */
-  apiBase: 'http://127.0.0.1:8000',
+  apiBase: '',
 
   /* Address search.
      - provider 'geoapify' with an apiKey enables suggestions while typing.
@@ -21,3 +21,9 @@ window.BP_CONFIG = {
   allowedUploadExt: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 'webm', 'pdf', 'doc', 'docx', 'txt'],
   otpResendSeconds: 30
 };
+
+/* Local development: serving the frontend on port 5500 connects it to the local backend.
+   For a deployed site, set apiBase above to your backend's HTTPS URL. */
+if (['localhost', '127.0.0.1'].includes(location.hostname) && location.port === '5500') {
+  window.BP_CONFIG.apiBase = 'http://127.0.0.1:8000';
+}

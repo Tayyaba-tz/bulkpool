@@ -1,109 +1,133 @@
-# BulkPool frontend
+# BulkPool — Demand, together
 
-A vanilla HTML, CSS and JavaScript app (no build step) for pooling product demand with people nearby until a supplier's minimum order quantity (MOQ) is reached.
+Group-buying coordination app: people post product requests with quantity, location and
+deadline; related demand pools together until a supplier's minimum order quantity (MOQ)
+is reached. Members review quotes together — **no payments, shipping or automatic orders**.
 
-## Run it
+This branch (`integration-main-frontend`) combines the **latest team frontend from `main`**
+with the **completed FastAPI backend from `backend-development`**.
 
-```bash
-cd ui
-python3 -m http.server 8765      # or: npx serve .
-# open http://localhost:8765
+## 1. Prerequisites
+
+- Python 3.12+ (a ready virtual environment exists at `backend/.venv`)
+- Git
+- Internet for map tiles and address search (the map degrades gracefully offline)
+
+## 2. First-time setup (Windows PowerShell)
+
+```powershell
+cd C:\Users\MA\bulkpool\backend
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+
+# Configuration: .env already exists locally (git-ignored). For a fresh setup:
+Copy-Item .env.example .env
+# Edit .env and set SECRET_KEY to a long random value:
+#   python -c "import secrets; print(secrets.token_urlsafe(48))"
+
+# Apply migrations to your database:
+alembic stamp 0001_initial   # only if the DB has tables but no alembic_version
+alembic upgrade head
+alembic check
 ```
 
-`localhost` and HTTPS are needed for the service worker (offline mode), camera and geolocation. Opening `ui/index.html` directly from disk also works, without those three features.
+`DATABASE_URL` defaults to `sqlite:///./bulkpool.db` (the file in `backend/`). The
+existing `backend/bulkpool.db` is preserved and has not been modified by the integration
+work; on first run apply `alembic stamp 0001_initial` then `alembic upgrade head` to bring
+it to revision `0006_uploads_and_audit`. Tokens issued before migration `0004` are
+intentionally rejected (sign in once again).
 
-## Two modes
+## 3. Run locally (two terminals)
 
-**Demo mode (default).** `apiBase` in `ui/js/config.js` is empty. Pools, orders, messages, profile and settings are sample data saved in this browser (`localStorage`, keys start with `bp:`). Use *Settings, Reset sample data* to start over.
-Anything that genuinely needs a server **does not pretend to work**: sign in, sign up, one-time codes, password reset, phone verification and account deletion show a clear "server not connected" message and change nothing. Messages are labelled "Saved on this device, not delivered".
+```powershell
+# Terminal 1 — backend API on port 8000
+cd C:\Users\MA\bulkpool\backend
+.\.venv\Scripts\Activate.ps1
+python -m uvicorn main:app --reload
 
-**Live mode.** Set `apiBase` (for example `https://api.example.com/v1`). The app then reads and writes everything through the REST API below, stores the session token, and redirects to the login page on a 401.
-
-## Configuration (`ui/js/config.js`)
-
-| Key | Purpose |
-|---|---|
-| `apiBase` | Backend base URL. Empty means demo mode. |
-| `geocoder.provider / apiKey` | With a Geoapify key, address suggestions appear while typing. Without one the app uses public Nominatim, which forbids type-ahead, so suggestions appear on Search/Enter (rate limited to 1 request per second and cached). |
-| `mapStyle` | Vector basemap style URL. Default is OpenFreeMap (no key). If it cannot load, the map falls back to a plain background and still shows markers. |
-| `defaultLocation` | Starting area. The user's choice is remembered. |
-| `supportEmail`, `maxUploadMB`, `allowedUploadExt`, `otpResendSeconds` | Self-explanatory. |
-
-## Project structure
-
-```
-ui/
-  index.html            app shell (sidebar, topbar, footer, mobile nav, modal and toast roots)
-  styles.css            original stylesheet (fonts and contrast raised for readability)
-  css/extra.css         new components, map, forms, pages, WCAG AA contrast fixes
-  css/fonts.css         self-hosted Space Grotesk (works offline)
-  js/config.js          runtime configuration
-  js/utils.js           helpers and icons
-  js/data.js            state, derived values, demo adapter and live REST adapter
-  js/components.js      toasts, modals, confirm, state blocks, form helpers
-  js/geo.js             geocoding and MapLibre helpers (map, mini map, location picker)
-  js/layout.js          hash router with params, route guard, chrome, drawer, shared modals
-  js/pages/*.js         one module per screen group
-  vendor/               MapLibre GL JS 4.7.1 (BSD-3, vendored so the map works without a CDN)
-  sw.js, manifest.webmanifest, offline.html, icons/    PWA
-tests/                  Playwright end-to-end tests
+# Terminal 2 — frontend static server on port 5500 (from repository root)
+cd C:\Users\MA\bulkpool
+py -m http.server 5500
 ```
 
-Scripts are classic (non-module) files loaded in order, so the app still opens from `file://`. UI code reads state through `BP.sel` selectors and changes it only through `BP.data` methods, which is the seam where a backend plugs in.
+Open **http://localhost:5500**. On port 5500 `js/config.js` automatically sets
+`apiBase = 'http://127.0.0.1:8000'` (live mode). On any other port the frontend runs in
+guest/demo mode with sample data. API docs: http://127.0.0.1:8000/docs; health:
+http://127.0.0.1:8000/health.
 
-## Routes
+**Troubleshooting:** if port 8000 is already occupied by an older server, stop it (or run
+the backend on another port and temporarily point `apiBase` in `js/config.js` to that
+port). Hard-refresh (`Ctrl+F5`) after changing config; the service worker can cache an old
+`config.js`.
 
-`#home`, `#map` (`?pool=ID`), `#orders`, `#order?id=ID`, `#participate?id=ID`, `#messages` (`?chat=ID`), `#post` (`?edit=ID`), `#profile`, `#verify`, `#help`, `#settings`, `#about`, `#login`, `#signup`. Unknown routes show a 404 page. Login and sign up render without the app shell.
+## 4. Modes and main features
 
-## Backend contract (live mode)
+- **Guest mode:** anyone can browse pools and the map; signing in is required to post,
+  join, message, change settings, or report a problem.
+- **Member mode:** signup/login with Argon2id passwords and DB-tracked revocable sessions;
+  profile/avatar/settings; create/edit pools with price tiers and image/document uploads;
+  search/filter/sort; join/update/leave orders with MOQ rules enforced server-side;
+  direct, group, organizer and support messaging with unread counts; support disputes;
+  account deactivation.
+- **Local demo mode:** self-contained sample data in browser storage (`#demo` or "Explore
+  demo"), no server required.
 
-All requests send `Authorization: Bearer <token>`. Errors should return `{ "detail": "message" }` (a string) so the message is shown to the user.
+## 5. Email, SMS and local development outbox
 
-| Method and path | Body or response |
-|---|---|
-| `POST /auth/login` | `{email,password}` returns `{token,user}` |
-| `POST /auth/signup` | `{name,email,password}` returns `{token,user}` |
-| `POST /auth/otp/request`, `POST /auth/otp/verify` | `{email}`, `{email,code}` returns `{token,user}` |
-| `POST /auth/password/reset` | `{email}` |
-| `POST /auth/logout` | none |
-| `GET /me` | `{id,name,email,phone,location,bio,avatar,emailVerified,phoneVerified,memberSince,settings}` |
-| `PATCH /me` | any subset of the profile fields |
-| `DELETE /me` | deletes the account |
-| `PUT /me/settings` | `{milestones,buyerMessages,sellerMessages,publicPosts}` |
-| `POST /me/verification/phone`, `POST /me/verification/phone/confirm` | `{phone}`, `{code}` |
-| `GET /pools` | `{items:[Pool]}` |
-| `POST /pools`, `PATCH /pools/:id` | multipart: `data` (JSON string of pool fields) plus `files` |
-| `POST /pools/:id/join` | `{quantity,note}` |
-| `DELETE /pools/:id/membership` | leave a pool (only valid before MOQ) |
-| `GET /orders` | `{items:[{poolId,quantity,ref,note,joinedAt}]}` |
-| `GET /conversations` | `{items:[{id,name,subtitle,initials,role,kind,poolId,unread,muted,archived}]}` |
-| `POST /conversations/:id/read` | none |
-| `GET /conversations/:id/messages` | `{items:[{id,text,mine,createdAt}]}` |
-| `POST /conversations/:id/messages` | `{text}` returns `{id}` |
-| `POST /support/disputes` | `{poolId,type,description}` returns `{id}` |
+No real email or SMS credentials are configured by default:
 
-`Pool`: `id, name, subtitle, description, cat, qty (units requested), goal (MOQ), tiers [{minQty,unitPrice}], locationLabel, city, lat, lng, deadlineDate (YYYY-MM-DD), createdAt (ms), owner, ownerId, members, participants [{name,qty}], link, tracking, attachments, thumb`.
+| Setting | Default | Behaviour |
+|---|---|---|
+| `EMAIL_PROVIDER=none` | yes | `/auth/otp/request` and `/auth/password/reset` return honest `503` |
+| `EMAIL_PROVIDER=local` | dev only | writes codes/links to git-ignored `backend/.local_outbox/*.json`; **no email is delivered** |
+| `EMAIL_PROVIDER=resend` | opt-in | requires `RESEND_API_KEY` and `EMAIL_FROM` |
+| `SMS_PROVIDER=none` | yes | `/me/verification/phone*` return honest `501` |
+| `SMS_PROVIDER=twilio` | opt-in | requires `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` |
 
-## Map
+For local OTP/password-reset testing set `EMAIL_PROVIDER=local` in `backend/.env`, restart
+the backend, and read codes from `backend/.local_outbox/`. Codes and reset tokens are
+stored only as hashes, expire, and are single-use; nothing is returned in API responses.
 
-MapLibre GL JS with clustered GeoJSON, pill markers per pool (colour shows Open, Near MOQ at 80% or more, MOQ reached), cluster bubbles that zoom in on click, optional heatmap, radius filter (1 to 50 km) drawn on the map, "Near me" using browser geolocation with clear permission and timeout messages, address search, a details panel, and a list that always matches the visible area. The Post form has a click-or-drag pin picker with reverse geocoding.
+## 6. Uploads and data storage
 
-## Accessibility and responsive behaviour
+- SQLite DB: `backend/bulkpool.db` (16 tables at revision `0006_uploads_and_audit`:
+  users, sessions, pools, tiers, attachments, memberships, quotes, conversations,
+  messages, realtime_events, uploads, events, audit_logs, auth_credentials,
+  auth_rate_limits, support_disputes).
+- Files use a two-step signed-link flow: `POST /uploads` → `PUT <uploadUrl>` →
+  `POST /uploads/{id}/complete` → pool `data.uploadIds`. Files are stored locally under
+  `backend/uploads/` (git-ignored), validated by type/size/content, with a per-user quota
+  (`USER_STORAGE_LIMIT_MB=200`) and signed download links. **S3/R2 storage from the
+  earlier `main` branch is not wired into this backend** (local storage only).
+- Real-time events are recorded in `realtime_events` and delivered via WebSockets
+  (`/ws/conversations/{cid}`, `/ws/pools/{id}`) or `GET /events` polling. The frontend
+  does not yet consume these; refreshing the page loads the latest state.
 
-Skip link, visible focus rings, labelled form fields with inline errors tied by `aria-describedby`, live regions for status messages, focus-trapped modals that close on Escape and return focus, keyboard-operable suggestion lists, reduced-motion support and 44px touch targets. An axe-core WCAG 2.0 A/AA scan reports no violations on the 14 routes in demo mode. Layouts were checked at 1440, 820 and 390 px wide.
+## 7. Tests
 
-## Tests
-
-```bash
-pip install playwright && playwright install chromium
-cd ui && python3 -m http.server 8765 &
-python3 tests/e2e_demo_mode.py          # 74 checks: filters, join, delete order, post, map, messages, profile, auth honesty...
-python3 tests/e2e_live_mode_mocked.py   # live-mode adapter against a mocked API
+```powershell
+cd C:\Users\MA\bulkpool\backend
+.\.venv\Scripts\Activate.ps1
+python -m pytest -q       # 39 passed (isolated temporary SQLite DB)
 ```
 
-## Known limits
+Tests never touch `backend/bulkpool.db`. Browser end-to-end tests from `main`
+(`tests/e2e_*.py`) are included for reference; they were written against a different
+backend configuration and are not part of the 39-test backend suite.
 
-- No backend exists yet, so live mode is verified only against a mock. Real sign in, OTP, verification, deletion and file upload need the server.
-- Real-time chat updates, web push notifications and a typing indicator need server support (WebSocket or push) and are not implemented. Messages load on open.
-- The ID scan screen only previews the camera on the device. Nothing is uploaded or checked.
-- Map tiles, Geoapify and Nominatim need internet. They were exercised with mocks, not the real services.
+## 8. Honest limitations
+
+- The frontend has no WebSocket/polling client and no supplier-quote UI; those backend
+  features are available via API only.
+- The frontend does not send the participation `consent` checkbox value, so the backend
+  records `consent=false` honestly; it also ignores `Expired` status and shows the price
+  tier at `goal` rather than current demand.
+- No password-reset confirmation screen in the frontend (backend API
+  `POST /auth/password/reset/confirm` only); account deletion is soft deactivation; no
+  data export yet.
+- Local-disk uploads, DB-polling cross-process real-time delivery, no CI/backup
+  automation or production deployment configured. **This is a working local MVP, not a
+  production-ready service.**
+
+See `context.md`, `IMPLEMENTATION_PLAN.md`, `PROGRESS.md` and
+`backend/README_BACKEND.md` for architecture, history and security decisions.

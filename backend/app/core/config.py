@@ -86,6 +86,9 @@ class Settings:
     otp_max_attempts: int
     realtime_poll_seconds: float
     realtime_heartbeat_seconds: int
+    user_storage_limit_mb: int
+    signed_url_seconds: int
+    public_api_url: str
 
 
 def load_settings() -> Settings:
@@ -164,6 +167,9 @@ def load_settings() -> Settings:
         otp_max_attempts=_int_env("OTP_MAX_ATTEMPTS", 5),
         realtime_poll_seconds=float(os.getenv("REALTIME_POLL_SECONDS", "0.5").strip()),
         realtime_heartbeat_seconds=_int_env("REALTIME_HEARTBEAT_SECONDS", 30),
+        user_storage_limit_mb=_int_env("USER_STORAGE_LIMIT_MB", 200),
+        signed_url_seconds=_int_env("SIGNED_URL_SECONDS", 900),
+        public_api_url=os.getenv("PUBLIC_API_URL", "").strip().rstrip("/"),
     )
 
 

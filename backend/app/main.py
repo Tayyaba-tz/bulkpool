@@ -6,12 +6,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from .core import config
 from .core.config import settings
-from .routers import auth, profile, pools, quotes, messages, support, events
+from .core.logs import setup_logging
+from .routers import auth, profile, pools, quotes, messages, support, events, uploads
 from .services.realtime import EventHub
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    setup_logging()
     hub = EventHub()
     app.state.event_hub = hub
     await hub.broadcaster.start()
@@ -57,6 +59,7 @@ app.include_router(quotes.router)
 app.include_router(messages.router)
 app.include_router(support.router)
 app.include_router(events.router)
+app.include_router(uploads.router)
 
 
 @app.exception_handler(RequestValidationError)

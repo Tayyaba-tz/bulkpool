@@ -30,6 +30,7 @@ from ..services.pools import (
     sync_tiers,
 )
 from ..services.realtime import get_hub, pool_channel, publish
+from ..services.uploads import consume_uploads
 
 router = APIRouter(tags=["Pools and Orders"])
 _pool_locks_guard = threading.Lock()
@@ -122,6 +123,9 @@ async def create_pool(
     db.flush()
 
     metadata, thumb = await handle_pool_files(pool.id, files)
+    upload_meta, upload_thumb = consume_uploads(db, user, pool.id, data.uploadIds)
+    metadata += upload_meta
+    thumb = thumb or upload_thumb
     sync_tiers(db, pool, data.tiers)
     replace_attachments(db, pool, metadata)
     pool.thumb = thumb
@@ -154,11 +158,14 @@ async def edit_pool(
     data, files = await parse_pool_request(request)
     apply_pool_data(pool, data)
     sync_tiers(db, pool, data.tiers)
-    metadata = []
+    metadata, upload_thumb = consume_uploads(db, user, pool.id, data.uploadIds)
     if files:
-        metadata, thumb = await handle_pool_files(pool.id, files)
+        direct_meta, direct_thumb = await handle_pool_files(pool.id, files)
+        metadata += direct_meta
+        upload_thumb = direct_thumb or upload_thumb
+    if metadata:
         replace_attachments(db, pool, metadata)
-        pool.thumb = thumb
+        pool.thumb = upload_thumb
     _pool_event(db, pool, "pool_updated", user.id)
     _commit_or_cleanup(db, pool.id, [m["storage_name"] for m in metadata])
     get_hub(request).broadcaster.wake()

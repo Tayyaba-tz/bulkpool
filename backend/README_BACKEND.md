@@ -28,7 +28,7 @@ without touching its data:
 
 ```powershell
 alembic stamp 0001_initial   # only if it has no alembic_version table yet
-alembic upgrade head         # applies 0002..0005 including 0005_realtime_events
+alembic upgrade head         # applies 0002..0006 including 0006_uploads_and_audit
 alembic check
 ```
 
@@ -94,6 +94,18 @@ membership totals because the frontend edit form submits total pool quantity.
 - Frontend currently has **no WebSocket or polling client**, so live updates are not yet
   shown in the UI (frontend changes require approval).
 
+## Two-step uploads & audit (integration with `main` frontend)
+
+- `0006_uploads_and_audit`: `uploads`, `events`, `audit_logs` tables and
+  `users.storage_limit_mb`. `core/logs.py` provides JSON structured logging (`structlog`).
+- `POST /uploads {filename,size}` → `{id, uploadUrl, method:"PUT", headers, expiresIn}`;
+  browser `PUT <uploadUrl>` (signature, no bearer); `POST /uploads/{id}/complete`;
+  `DELETE /uploads/{id}`; `GET /me/storage`; pools accept `data.uploadIds`;
+  `GET /pools/{id}/attachments/{id}/link`, `GET /files/{id}?expires=&signature=`,
+  `DELETE /pools/{id}/attachments/{id}`.
+- Files are stored locally in `UPLOAD_DIR` with content validation, per-user quota and
+  randomized names. S3/R2 support from `main` is **not** active here.
+
 ## Tests
 
 ```powershell
@@ -103,7 +115,7 @@ python -m pytest -q
 Tests run against an isolated temporary SQLite database created from the Alembic
 migrations, so your local `bulkpool.db` is never touched.
 
-## Implemented backend core (behavior verified by 38 pytest tests)
+## Implemented backend core (behavior verified by 39 pytest tests)
 - Argon2id hashing, revocable DB sessions, real logout, password change/reset, email OTP,
   optional Twilio phone verification, DB-backed rate limits/lockouts, security headers
 - Persistent `GET/PATCH /me` (email, phone, location, bio, validated image avatar),
@@ -127,7 +139,8 @@ migrations, so your local `bulkpool.db` is never touched.
 - SQLite is the local default. Set `DATABASE_URL` (and install the matching driver)
   for PostgreSQL/TiDB before deployment. Uploads use local disk (use S3/R2 in production).
 - Cross-process real-time delivery uses DB polling (`REALTIME_POLL_SECONDS`), not
-  PostgreSQL `LISTEN/NOTIFY`; activity timeline, matching, geocoding proxy, notifications
-  and job queue remain on the broader backlog.
+  PostgreSQL `LISTEN/NOTIFY`; events/audit tables exist but are not yet surfaced in the
+  UI; matching, geocoding proxy, notifications, S3/R2 storage and job queue remain on the
+  broader backlog.
 - This is a development MVP, not production-ready. Never commit `.env`, database
   files, uploads, `.local_outbox/`, or secrets.
