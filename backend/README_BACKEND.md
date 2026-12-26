@@ -28,7 +28,7 @@ without touching its data:
 
 ```powershell
 alembic stamp 0001_initial   # only if it has no alembic_version table yet
-alembic upgrade head         # applies 0002_pool_details, 0003_phase3_contract, 0004_auth_security
+alembic upgrade head         # applies 0002..0005 including 0005_realtime_events
 alembic check
 ```
 
@@ -75,6 +75,25 @@ membership totals because the frontend edit form submits total pool quantity.
   `TRUST_PROXY_HEADERS=true` (default false — forwarded headers are never trusted blindly).
 - **No secrets logged or returned** in API responses; provider failures return generic errors.
 
+## Real-time events (Phase 5)
+
+- `realtime_events` table records `message_created` and `pool_created` / `pool_updated`
+  events in the same DB transaction as the underlying mutation.
+- WebSockets: `/ws/conversations/{cid}?token=JWT` (frontend-compatible logical IDs
+  `group:<pool>`, `org:<pool>`, `support`, or numeric ID) and `/ws/pools/{id}?token=JWT`.
+  Both verify the JWT session and membership; connections receive `ready` / `ping`
+  heartbeats and are cleaned up on every exit path.
+- Each WebSocket message includes `type`, `channel`, `eventId`, and `data`; for
+  `message_created`, `mine` is computed per recipient from `senderId` (never broadcast as
+  `true` to everyone).
+- Scalability: each backend process wakes its local hub immediately on local writes and
+  polls the DB event log (`REALTIME_POLL_SECONDS=0.5`) for writes from other processes —
+  no Redis or extra service. `EventHub` is per FastAPI app (lifespan-managed).
+- REST fallback: `GET /events?after=<id>&channel=<channel>&limit=50` returns authorized
+  events with `latestId` for clients where WebSockets are unavailable.
+- Frontend currently has **no WebSocket or polling client**, so live updates are not yet
+  shown in the UI (frontend changes require approval).
+
 ## Tests
 
 ```powershell
@@ -84,7 +103,7 @@ python -m pytest -q
 Tests run against an isolated temporary SQLite database created from the Alembic
 migrations, so your local `bulkpool.db` is never touched.
 
-## Implemented backend core (behavior verified by 34 pytest tests)
+## Implemented backend core (behavior verified by 38 pytest tests)
 - Argon2id hashing, revocable DB sessions, real logout, password change/reset, email OTP,
   optional Twilio phone verification, DB-backed rate limits/lockouts, security headers
 - Persistent `GET/PATCH /me` (email, phone, location, bio, validated image avatar),
@@ -100,14 +119,15 @@ migrations, so your local `bulkpool.db` is never touched.
   messages and WebSocket broadcast
 
 ## Known gaps (not disguised as complete)
-- Frontend still does not send `consent`, call `/quotes`, use WebSockets/polling, handle
-  `Expired`, or provide a password-reset confirmation screen (backend confirm endpoint is
-  API-only); muted/archived flags remain client-only.
+- Frontend still does not send `consent`, call `/quotes`, consume WebSocket/`/events`
+  updates, handle `Expired`, or provide a password-reset confirmation screen (backend
+  confirm endpoint is API-only); muted/archived flags remain client-only.
 - `DELETE /me` is soft deactivation; no personal data export yet; no refresh tokens
   (access tokens are short-lived and revocable); no security audit log yet.
 - SQLite is the local default. Set `DATABASE_URL` (and install the matching driver)
   for PostgreSQL/TiDB before deployment. Uploads use local disk (use S3/R2 in production).
-- WebSocket broadcast is in-memory (single process); DB-backed fan-out and activity
-  timeline, matching, geocoding proxy, notifications and job queue remain for Phase 5.
+- Cross-process real-time delivery uses DB polling (`REALTIME_POLL_SECONDS`), not
+  PostgreSQL `LISTEN/NOTIFY`; activity timeline, matching, geocoding proxy, notifications
+  and job queue remain on the broader backlog.
 - This is a development MVP, not production-ready. Never commit `.env`, database
   files, uploads, `.local_outbox/`, or secrets.

@@ -136,19 +136,45 @@ SHA-256 `1c123496ad6565255cab518f490da1e968b69c20529982b0251b668b586c5917`.
   → `check`): "No new upgrade operations detected"; copy version `0004_auth_security`,
   1 user row preserved, 15 tables; real DB SHA-256 unchanged.
 
-## Remaining issues (Phase 5, not implemented)
-1. **Providers:** `EMAIL_PROVIDER=none` returns honest 503 for OTP/reset, `SMS_PROVIDER=none`
-   returns honest 501 for phone verification; configure `RESEND_*` / `EMAIL_PROVIDER=local`
-   (dev only) / `TWILIO_*` when needed. Frontend has no password-reset confirm screen.
-2. **Auth limitations:** `DELETE /me` is soft deactivation (no permanent erasure or data
-   export); no refresh tokens; legacy pre-Phase-4 tokens are rejected after 0004; WS JWT
-   in query string; no security audit log yet.
-3. **Scale:** local-disk uploads (move to S3/R2), in-memory WS broadcast (needs
-   `LISTEN/NOTIFY`/polling), client-only muted/archived flags, no activity timeline,
-   matching, geocoding proxy, notifications, job queue, CI/backups/monitoring.
-4. **Frontend (do not modify without approval):** does not send `consent` on join (backend
-   records `False`), does not call `/quotes`, no WebSocket/polling client, ignores `Expired`,
-   broken SW path `js/main.js:10` (`'sw.js'` vs `js/sw.js`), `sel.estPrice` uses `goal`.
+## 2026-12-26 — Phase 5: Real-Time Messaging & Pool Updates ✅
+
+**Changed / added:**
+- `app/models.py`, `alembic/versions/0005_realtime_events.py` *(new)* — `realtime_events`
+  table with indexed `channel`, `event_type`, `payload_json`, `actor_id`, `created_at`.
+- `app/services/realtime.py` *(new)* — `publish`, `ConnectionManager` (per-subscriber
+  `"mine"`), `EventBroadcaster` (local wake + DB polling fallback, `REALTIME_POLL_SECONDS`),
+  `EventHub` (per-app lifespan), `authorized_events` / `authorized_channels`.
+- `app/main.py` — lifespan starts/stops hub; includes `/events` router.
+- `app/routers/messages.py` — publishes `message_created` in message transaction; WS
+  `/ws/conversations/{cid}` + `/ws/pools/{pool_id}` with JWT session + membership checks,
+  `"ready"`/`"ping"` heartbeats and guaranteed cleanup on every exit path.
+- `app/routers/pools.py` — publishes `pool_created`/`pool_updated` events on create/edit/
+  join/leave, with `db.flush()` before demand calculation (`autoflush=False` defect fix);
+  `leave_pool` revokes group chat membership.
+- `app/core/config.py`, `.env.example` — `REALTIME_POLL_SECONDS`, `REALTIME_HEARTBEAT_SECONDS`.
+- `tests/test_phase5.py` *(new, 4 tests)*.
+
+**Verified:**
+- Full suite `python -m pytest -q` → **38 passed, 1 warning** (Starlette `httpx`/`httpx2`
+  deprecation from installed library).
+- Alembic on fresh DB and on a **copy** of the real DB (`stamp 0001_initial` → `upgrade head`
+  → `check`): "No new upgrade operations detected"; copy version `0005_realtime_events`,
+  1 user row preserved, 16 tables; real DB SHA-256 unchanged.
+
+## Remaining issues (backlog / requires frontend or provider config)
+1. **Frontend (do not modify without approval):** no WebSocket or `/events` client yet,
+   so live updates are backend-only; no `/quotes` UI, no password-reset confirm screen,
+   no `consent` sent on join, ignores `Expired`, broken SW path `js/main.js:10`
+   (`'sw.js'` vs `js/sw.js`), `sel.estPrice` uses `goal` rather than current demand.
+2. **Providers:** `EMAIL_PROVIDER=none` → honest 503 for OTP/reset; `SMS_PROVIDER=none` →
+   honest 501 for phone verification; configure `.env` as needed.
+3. **Auth limitations:** `DELETE /me` is soft deactivation (no permanent erasure or data
+   export); no refresh tokens; legacy pre-Phase-4 tokens rejected after 0004; WS JWT in
+   query string; no security audit log yet.
+4. **Backlog / scale:** cross-process delivery uses DB polling (`REALTIME_POLL_SECONDS`),
+   not PostgreSQL `LISTEN/NOTIFY` or Redis; local-disk uploads (move to S3/R2), client-only
+   muted/archived flags, no activity timeline, matching, geocoding proxy, notifications,
+   job queue, CI/backups/monitoring.
 
 ## Next step (awaiting approval)
-**Phase 5 — Platform features & production hardening.** Stop after Phase 4 and wait for review.
+Assigned backend tasks (1, 2, 4, 6) are complete. Stop for review; no further phase started.

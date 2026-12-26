@@ -1,9 +1,10 @@
 # BulkPool — Project Context (for humans and AI assistants)
 
-> **Checkpoint: end of Phase 4 (Authentication and Security)** (2026-12-26). Backend core is
-> complete across assigned Tasks 1, 2, 4 and 6 with revocable DB sessions, Argon2id,
-> DB-backed rate limits/lockouts, email OTP + password reset and optional phone verification.
-> 34 automated tests pass. No commits, pushes or deployments have been made.
+> **Checkpoint: end of Phase 5 (Real-Time Messaging and Pool Updates)** (2026-12-26). All four
+> assigned backend tasks are functionally complete locally, including durable DB-backed
+> real-time delivery for messages and pool progress, cross-process event polling, WebSocket
+> auth/cleanup and REST event fallback. 38 automated tests pass. No commits, pushes or
+> deployments have been made.
 
 ## 1. What BulkPool is
 
@@ -47,10 +48,10 @@ backend/
   app/core/config.py      # env-driven settings (DATABASE_URL, SECRET_KEY, CORS, limits, providers)
   app/core/{email,sms,upload,time}.py  # provider abstractions, safe uploads, UTC helpers
   app/database.py, app/models.py, app/schemas.py, app/security.py
-  app/services/           # accounts, auth, pools, conversations, quotes, rate_limit
-  app/routers/            # auth, profile, pools, quotes, messages, support (thin HTTP layer)
-  app/main.py             # FastAPI app, CORS, security headers, 422 string detail, /health
-  alembic/                # 0001_initial, 0002_pool_details, 0003_phase3_contract, 0004_auth_security
+  app/services/           # accounts, auth, pools, conversations, quotes, rate_limit, realtime
+  app/routers/            # auth, profile, pools, quotes, messages, support, events (thin HTTP)
+  app/main.py             # FastAPI app + lifespan, CORS, security headers, 422 detail, /health
+  alembic/                # 0001..0005 (0005_realtime_events)
   tests/                  # pytest + TestClient, isolated temp SQLite DB (never touches real DB)
   .env.example, .env (git-ignored), pytest.ini, requirements.txt, README_BACKEND.md
 ```
@@ -101,11 +102,12 @@ read codes/links from `backend/.local_outbox/` (no real email is sent).
 | **Step 2 — Pool API contract** | Multipart `POST/PATCH /pools`, persist all fields/tiers/attachments, safe files, tests | ✅ Done |
 | **Phase 3 — Core contract completion** | Persistent settings/email/avatar, disputes, honest consent, concurrency-safe joins, logical conversation IDs + unread/read tracking, quote validation/expiry/pricing | ✅ Done |
 | **Phase 4 — Authentication and Security** | Argon2id, DB-backed revocable sessions, rate limits/lockouts, email OTP/reset, optional phone verification, security headers | ✅ Done |
-| **Phase 5 — Platform features & production hardening** | Matching, geocoding/spatial search, S3/R2 uploads, notifications & job queue, events/audit, CI/backups, deployment, frontend WS/quote UI with approval | ⬜ Next |
+| **Phase 5 — Real-Time Messaging & Pool Updates** | Durable `realtime_events` log, WebSocket hub + cross-process polling, pool-progress events, per-recipient `"mine"`, WS auth/cleanup, `/events` REST fallback, leave-pool chat revocation | ✅ Done |
+| **Backlog (future work)** | Matching, geocoding/spatial search, S3/R2 uploads, notifications & job queue, events/audit, CI/backups, deployment; frontend WS/quote UI/reset-confirm UI with approval | ⬜ Not started |
 
-**Overall:** backend core across your four assigned tasks is functionally complete locally
-(34 automated tests); external providers, platform features and deployment remain.
-Frontend UI is ~90% complete.
+**Overall:** all four assigned backend tasks are functionally complete locally (38 automated
+tests); external providers, broader platform backlog and deployment remain. Frontend UI is
+~90% complete and unchanged.
 
 ## 6. Known unresolved issues (as of Phase 4)
 
@@ -123,10 +125,12 @@ Frontend UI is ~90% complete.
   pre-Phase-4 stateless tokens are rejected once migration 0004 is applied (users sign in
   once again); WebSocket JWT in query string (proxy logs) retained for browser API
   compatibility; no security audit log yet.
-- **Production scale (Phase 5):** local-disk uploads (move to S3/R2), in-memory WebSocket
-  broadcast (needs `LISTEN/NOTIFY`/polling across processes), client-only muted/archived
-  flags, PostgreSQL/TiDB driver listed in requirements but not installed in local SQLite venv,
-  no CI/backups/monitoring.
+- **Real-time / production scale:** the frontend has **no WebSocket or polling client**, so
+  live updates are not visible in the UI until frontend work is approved; cross-process
+  delivery uses DB polling (`REALTIME_POLL_SECONDS`, default 0.5s), not Redis or
+  `LISTEN/NOTIFY` (PostgreSQL LISTEN/NOTIFY remains a future optimization); local-disk
+  uploads (move to S3/R2), client-only muted/archived flags, PostgreSQL/TiDB driver listed
+  in requirements but not installed in local SQLite venv, no CI/backups/monitoring.
 
 ## 7. Deployment compatibility (GitHub Pages, Cloudflare, TiDB)
 

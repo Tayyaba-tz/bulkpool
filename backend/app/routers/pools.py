@@ -12,18 +12,24 @@ from sqlalchemy.orm import Session
 
 from ..core.upload import remove_stored, stored_path
 from ..database import get_db
-from ..models import Membership, Pool, PoolAttachment
+from ..models import Conversation, ConversationMember, Membership, Pool, PoolAttachment
 from ..schemas import JoinIn
 from ..security import current_user
-from ..services.conversations import get_or_create_organizer_direct, get_or_create_pool_group
+from ..services.conversations import (
+    get_or_create_organizer_direct,
+    get_or_create_pool_group,
+    group_key,
+)
 from ..services.pools import (
     apply_pool_data,
     handle_pool_files,
     parse_pool_request,
     pool_out,
+    pool_status,
     replace_attachments,
     sync_tiers,
 )
+from ..services.realtime import get_hub, pool_channel, publish
 
 router = APIRouter(tags=["Pools and Orders"])
 _pool_locks_guard = threading.Lock()
@@ -53,6 +59,31 @@ def _require_pool(db: Session, pool_id: int) -> Pool:
     if not pool:
         raise HTTPException(404, "Pool not found")
     return pool
+
+
+def _pool_event(db: Session, pool: Pool, event_type: str, actor_id: int) -> None:
+    db.flush()  # SessionLocal uses autoflush=False; ensure pending membership writes are visible.
+    total = (
+        db.query(func.coalesce(func.sum(Membership.quantity), 0))
+        .filter(Membership.pool_id == pool.id)
+        .scalar()
+        or 0
+    )
+    members = db.query(func.count(Membership.id)).filter(Membership.pool_id == pool.id).scalar() or 0
+    publish(
+        db,
+        pool_channel(pool.id),
+        event_type,
+        {
+            "poolId": str(pool.id),
+            "qty": total,
+            "goal": pool.goal,
+            "status": pool_status(pool, total),
+            "members": members,
+            "actorId": actor_id,
+        },
+        actor_id=actor_id,
+    )
 
 
 def _commit_or_cleanup(db: Session, pool_id: int, storage_names: list[str]) -> None:
@@ -97,7 +128,9 @@ async def create_pool(
     # Frontend passes the organizer's requested quantity; default 1 for legacy JSON clients.
     db.add(Membership(pool_id=pool.id, user_id=user.id, quantity=data.qty, note="", consent=True))
     get_or_create_pool_group(db, pool)
+    _pool_event(db, pool, "pool_created", user.id)
     _commit_or_cleanup(db, pool.id, [m["storage_name"] for m in metadata])
+    get_hub(request).broadcaster.wake()
     db.refresh(pool)
     return pool_out(pool, db)
 
@@ -126,7 +159,9 @@ async def edit_pool(
         metadata, thumb = await handle_pool_files(pool.id, files)
         replace_attachments(db, pool, metadata)
         pool.thumb = thumb
+    _pool_event(db, pool, "pool_updated", user.id)
     _commit_or_cleanup(db, pool.id, [m["storage_name"] for m in metadata])
+    get_hub(request).broadcaster.wake()
     db.refresh(pool)
     return pool_out(pool, db)
 
@@ -166,7 +201,13 @@ def download_attachment(
 
 
 @router.post("/pools/{pool_id}/join")
-def join_pool(pool_id: int, data: JoinIn, user=Depends(current_user), db: Session = Depends(get_db)):
+def join_pool(
+    pool_id: int,
+    data: JoinIn,
+    request: Request,
+    user=Depends(current_user),
+    db: Session = Depends(get_db),
+):
     with locked_pool(db, pool_id) as pool:
         total = (
             db.query(func.coalesce(func.sum(Membership.quantity), 0))
@@ -194,12 +235,19 @@ def join_pool(pool_id: int, data: JoinIn, user=Depends(current_user), db: Sessio
             if pool.owner_id != user.id:
                 get_or_create_organizer_direct(db, pool, user)
         get_or_create_pool_group(db, pool)
+        _pool_event(db, pool, "pool_updated", user.id)
         db.commit()
+    get_hub(request).broadcaster.wake()
     return pool_out(pool, db)
 
 
 @router.delete("/pools/{pool_id}/membership")
-def leave_pool(pool_id: int, user=Depends(current_user), db: Session = Depends(get_db)):
+def leave_pool(
+    pool_id: int,
+    request: Request,
+    user=Depends(current_user),
+    db: Session = Depends(get_db),
+):
     with locked_pool(db, pool_id) as pool:
         total = (
             db.query(func.coalesce(func.sum(Membership.quantity), 0))
@@ -212,7 +260,15 @@ def leave_pool(pool_id: int, user=Depends(current_user), db: Session = Depends(g
         if not membership:
             raise HTTPException(404, "You are not a member of this pool")
         db.delete(membership)
+        # Leaving a pool must also revoke access to its group chat.
+        group = db.query(Conversation).filter_by(key=group_key(pool.id)).first()
+        if group:
+            db.query(ConversationMember).filter_by(
+                conversation_id=group.id, user_id=user.id
+            ).delete(synchronize_session=False)
+        _pool_event(db, pool, "pool_updated", user.id)
         db.commit()
+    get_hub(request).broadcaster.wake()
     return {"message": "You left the pool"}
 
 

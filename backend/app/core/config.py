@@ -84,6 +84,8 @@ class Settings:
     otp_ttl_minutes: int
     reset_ttl_minutes: int
     otp_max_attempts: int
+    realtime_poll_seconds: float
+    realtime_heartbeat_seconds: int
 
 
 def load_settings() -> Settings:
@@ -160,6 +162,8 @@ def load_settings() -> Settings:
         otp_ttl_minutes=_int_env("OTP_TTL_MINUTES", 10),
         reset_ttl_minutes=_int_env("RESET_TTL_MINUTES", 30),
         otp_max_attempts=_int_env("OTP_MAX_ATTEMPTS", 5),
+        realtime_poll_seconds=float(os.getenv("REALTIME_POLL_SECONDS", "0.5").strip()),
+        realtime_heartbeat_seconds=_int_env("REALTIME_HEARTBEAT_SECONDS", 30),
     )
 
 

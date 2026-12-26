@@ -152,6 +152,19 @@ class SupportDispute(Base):
     user = relationship("User")
 
 
+class RealtimeEvent(Base):
+    """Durable event log for real-time message and pool-progress delivery."""
+
+    __tablename__ = "realtime_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    channel: Mapped[str] = mapped_column(String(80), index=True)
+    event_type: Mapped[str] = mapped_column(String(30))
+    payload_json: Mapped[str] = mapped_column(Text)
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+
 class Session(Base):
     """Tracked access token; revocation takes effect on the next request."""
 

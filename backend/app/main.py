@@ -1,13 +1,30 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from .core import config
 from .core.config import settings
-from .routers import auth, profile, pools, quotes, messages, support
+from .routers import auth, profile, pools, quotes, messages, support, events
+from .services.realtime import EventHub
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    hub = EventHub()
+    app.state.event_hub = hub
+    await hub.broadcaster.start()
+    try:
+        yield
+    finally:
+        await hub.broadcaster.stop()
+        app.state.event_hub = None
+
 
 app=FastAPI(title="BulkPool API",version="0.2.0",
-            description="BulkPool coordination API: accounts, pools, quotes and messaging.")
+            description="BulkPool coordination API: accounts, pools, quotes and messaging.",
+            lifespan=lifespan)
 app.add_middleware(CORSMiddleware,allow_origins=list(settings.cors_origins),allow_credentials=True,allow_methods=["*"],allow_headers=["*"],max_age=600)
 
 
@@ -39,6 +56,7 @@ app.include_router(pools.router)
 app.include_router(quotes.router)
 app.include_router(messages.router)
 app.include_router(support.router)
+app.include_router(events.router)
 
 
 @app.exception_handler(RequestValidationError)

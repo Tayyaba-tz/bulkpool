@@ -1,13 +1,15 @@
-"""Conversations, messages, read tracking and WebSocket broadcast."""
+"""Conversations, messages, read tracking and durable real-time delivery."""
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
+from ..core import config
 from ..database import get_db
-from ..models import Message
+from ..models import Membership, Message, Pool
 from ..schemas import ConversationIn, MessageIn
 from ..security import authenticate_websocket_token, current_user
 from ..services.conversations import (
@@ -15,9 +17,28 @@ from ..services.conversations import (
     list_conversations,
     resolve_conversation,
 )
+from ..services.realtime import conversation_channel, get_hub, pool_channel, publish
 
 router = APIRouter(tags=["Messaging"])
-connections: dict[int, set[WebSocket]] = {}
+
+
+async def _serve_websocket(ws: WebSocket, hub, user_id: int, channels: set[str]) -> None:
+    """Register, heartbeat and guarantee cleanup on every exit path."""
+    hub.manager.register(ws, user_id, channels)
+    try:
+        await ws.accept()
+        await ws.send_json({"type": "ready", "channels": sorted(channels)})
+        while True:
+            try:
+                await asyncio.wait_for(
+                    ws.receive_text(), timeout=config.settings.realtime_heartbeat_seconds
+                )
+            except asyncio.TimeoutError:
+                await hub.manager.ping(ws)
+    except (WebSocketDisconnect, RuntimeError, asyncio.CancelledError, OSError):
+        pass
+    finally:
+        hub.manager.unregister(ws)
 
 
 @router.post("/conversations")
@@ -58,6 +79,7 @@ def get_messages(cid: str, user=Depends(current_user), db: Session = Depends(get
 
 @router.post("/conversations/{cid}/messages")
 async def send_message(
+    request: Request,
     cid: str,
     data: MessageIn,
     user=Depends(current_user),
@@ -66,15 +88,24 @@ async def send_message(
     convo, _ = resolve_conversation(db, cid, user)
     msg = Message(conversation_id=convo.id, sender_id=user.id, text=data.text)
     db.add(msg)
+    db.flush()
+    publish(
+        db,
+        conversation_channel(convo.id),
+        "message_created",
+        {
+            "id": str(msg.id),
+            "conversationId": str(convo.id),
+            "text": msg.text,
+            "senderId": user.id,
+            "createdAt": msg.created_at.isoformat(),
+        },
+        actor_id=user.id,
+    )
     db.commit()
-    db.refresh(msg)
-    payload = {"id": msg.id, "text": msg.text, "mine": True, "createdAt": msg.created_at.isoformat()}
-    for ws in list(connections.get(convo.id, set())):
-        try:
-            await ws.send_json(payload)
-        except Exception:
-            connections[convo.id].discard(ws)
-    return {"id": msg.id}
+    msg_id = msg.id
+    get_hub(request).broadcaster.wake()
+    return {"id": msg_id}
 
 
 @router.post("/conversations/{cid}/read")
@@ -87,6 +118,7 @@ def mark_read(cid: str, user=Depends(current_user), db: Session = Depends(get_db
 
 @router.websocket("/ws/conversations/{cid}")
 async def websocket_chat(ws: WebSocket, cid: str, token: str):
+    hub = get_hub(ws)
     db = next(get_db())
     try:
         user = authenticate_websocket_token(db, token)
@@ -94,15 +126,38 @@ async def websocket_chat(ws: WebSocket, cid: str, token: str):
             await ws.close(code=1008)
             return
         convo, _ = resolve_conversation(db, cid, user)
+        channels = {conversation_channel(convo.id)}
+        user_id = user.id
     except HTTPException:
         await ws.close(code=1008)
         return
     finally:
         db.close()
-    await ws.accept()
-    connections.setdefault(convo.id, set()).add(ws)
+    await _serve_websocket(ws, hub, user_id, channels)
+
+
+@router.websocket("/ws/pools/{pool_id}")
+async def websocket_pool(ws: WebSocket, pool_id: int, token: str):
+    hub = get_hub(ws)
+    db = next(get_db())
     try:
-        while True:
-            await ws.receive_text()
-    except WebSocketDisconnect:
-        connections[convo.id].discard(ws)
+        user = authenticate_websocket_token(db, token)
+        if user is None:
+            await ws.close(code=1008)
+            return
+        pool = db.get(Pool, pool_id)
+        if not pool:
+            await ws.close(code=1008)
+            return
+        is_member = (
+            pool.owner_id == user.id
+            or db.query(Membership).filter_by(pool_id=pool_id, user_id=user.id).first() is not None
+        )
+        if not is_member:
+            await ws.close(code=1008)
+            return
+        channels = {pool_channel(pool_id)}
+        user_id = user.id
+    finally:
+        db.close()
+    await _serve_websocket(ws, hub, user_id, channels)

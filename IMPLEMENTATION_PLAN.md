@@ -105,14 +105,41 @@ execution log.
 - `TRUST_PROXY_HEADERS` defaults to `false`: forwarded headers are never trusted unless
   explicitly enabled behind a TLS-terminating reverse proxy.
 
-## Phase 5 — Platform features & production hardening (next)
+## Phase 5 — Real-Time Messaging & Pool Updates ✅ (completed)
+**Completed:**
+- **Durable event log (`realtime_events`, Alembic `0005_realtime_events`):** message sends and
+  pool create/edit/join/leave publish events in the **same DB transaction** as the mutation;
+  `db.flush()` in `_pool_event` fixes stale demand reads caused by `autoflush=False`.
+- **WebSocket scalability/reliability (`app/services/realtime.py`, `EventHub` per app):**
+  local immediate wake + DB polling fallback (`REALTIME_POLL_SECONDS=0.5`) for cross-process
+  delivery on SQLite/PostgreSQL/TiDB — no Redis or extra service; lifespan-managed
+  broadcaster; per-subscriber `"mine"` calculation (previously broadcast `True` to everyone);
+  heartbeat (`REALTIME_HEARTBEAT_SECONDS=30`) and guaranteed cleanup on disconnect/error;
+  dead sockets removed on send failure.
+- **Endpoints:** `/ws/conversations/{cid}?token=...` (existing frontend-compatible path) and
+  `/ws/pools/{pool_id}?token=...`, both enforcing JWT session validity and membership;
+  `GET /events?after=&channel=&limit=` REST polling fallback with channel authorization.
+- **Genuine integration defect fixed:** `leave_pool` now removes the user from the pool's
+  `group:<pool>` conversation membership, preventing former members from reading/writing
+  the group chat via HTTP or WebSocket.
+- 4 focused Phase 5 tests (per-recipient delivery + cleanup, pool progress + `/events`,
+  WS auth/revocation/leave-membership, cross-process DB polling visibility); 38 total tests.
+
+**Design decisions:**
+- A DB event log with per-process polling is portable across SQLite, PostgreSQL and TiDB
+  and avoids premature Redis infrastructure; PostgreSQL `LISTEN/NOTIFY` can replace polling
+  later if latency requirements grow.
+- `EventHub` is per FastAPI app instance (lifespan), avoiding shared asyncio loops in
+  multi-worker or test scenarios; `get_hub` initializes lazily for lifespan-less clients.
+
+## Backlog (future work, not started)
 - Matching/scoring API, duplicate merge suggestions, saved search alerts.
 - Geospatial bounds/radius queries + geocoding proxy/cache/rate limit + location privacy.
 - S3/R2-compatible upload storage with signed URLs (replacing local disk for production).
 - Notifications (in-app table, email digests, push, Telegram), 80%/95%/48h/24h/2h triggers.
 - DB job queue + scheduler, share/referral tracking, recurring orders, savings summary.
 - Pool activity timeline, events/audit logs, `structlog`, CI, backups, uptime monitoring.
-- Frontend (with approval): WebSocket client + polling fallback, quote UI, reset-confirm UI.
+- Frontend (requires approval): WebSocket or `/events` client, quote UI, reset-confirm UI.
 - Deployment: driver + `DATABASE_URL` for Neon PostgreSQL or TiDB Cloud; HTTPS deploy of
   frontend (GitHub Pages / Cloudflare Pages / Vercel) and backend (Render / Fly.io /
   Cloudflare Tunnel), Docker packaging.
