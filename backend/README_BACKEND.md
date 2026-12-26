@@ -16,20 +16,24 @@ python -m uvicorn main:app --reload
 Open http://127.0.0.1:8000/docs and http://127.0.0.1:8000/health.
 
 `SECRET_KEY` has **no default** — the app refuses to start without it. All configuration
-(`DATABASE_URL`, `SECRET_KEY`, `ACCESS_TOKEN_MINUTES`, `CORS_ORIGINS`) is read from
-environment variables / the git-ignored `.env`. SQLite (`sqlite:///./bulkpool.db`) is
-the local default; set `DATABASE_URL` to PostgreSQL or TiDB for deployment.
+(`DATABASE_URL`, `SECRET_KEY`, `ACCESS_TOKEN_MINUTES`, `CORS_ORIGINS`, provider credentials,
+rate limits, `TRUST_PROXY_HEADERS`) is read from environment variables / the git-ignored
+`.env`. SQLite (`sqlite:///./bulkpool.db`) is the local default; set `DATABASE_URL` to
+PostgreSQL or TiDB for deployment.
 
 ### Existing local database
 
-An existing SQLite database that already has the original 8 tables can adopt migrations
+An existing SQLite database that already has the original 8 tables can adopt all migrations
 without touching its data:
 
 ```powershell
-alembic stamp 0001_initial   # only if not already stamped
-alembic upgrade head         # applies 0002_pool_details
+alembic stamp 0001_initial   # only if it has no alembic_version table yet
+alembic upgrade head         # applies 0002_pool_details, 0003_phase3_contract, 0004_auth_security
 alembic check
 ```
+
+Tokens issued before migration 0004 have no tracked session and are intentionally rejected
+after upgrading; users sign in once again.
 
 ### Pool API contract (live frontend)
 
@@ -46,6 +50,31 @@ alembic check
 `PATCH` updates pool fields, tiers and (when provided) attachments; it never changes
 membership totals because the frontend edit form submits total pool quantity.
 
+## Authentication and security (Phase 4)
+
+- **Password hashing:** Argon2id (`m=65536`, `t=3`, `p=4`), transparent rehash on login.
+- **Sessions:** JWT HS256 (`sub`, `jti`, `typ`, `iss`, `aud`, `iat`, `exp`) plus a DB
+  `sessions` row storing `token_hash`, expiry and `revoked_at`. `current_user` and WebSocket
+  handshake validate the token **and** the session. `/auth/logout` revokes that session;
+  password change/reset, email/phone change and `DELETE /me` revoke sessions.
+- **Rate limits & lockouts:** DB-backed `auth_rate_limits` with hashed IP/email scopes,
+  configurable windows in `.env.example`, `SELECT ... FOR UPDATE` + savepoint-protected
+  row creation so limits are shared across backend processes on PostgreSQL/TiDB.
+- **Email verification & password recovery:** `POST /auth/otp/request`, `/auth/otp/verify`,
+  `/auth/password/reset`, `/auth/password/reset/confirm`. Codes/tokens are random, stored
+  only as HMAC-SHA256 hashes, expiring, attempt-capped and single-use.
+  - `EMAIL_PROVIDER=resend`: requires `RESEND_API_KEY` and `EMAIL_FROM`.
+  - `EMAIL_PROVIDER=local` (development only, `APP_ENV != production`): writes messages
+    to git-ignored `.local_outbox/`; **no real email is delivered** and API wording says so.
+  - `EMAIL_PROVIDER=none` (default): endpoints return honest `503`, never fake delivery.
+- **Phone verification:** `SMS_PROVIDER=twilio` with `TWILIO_ACCOUNT_SID`,
+  `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` enables real hashed OTP verification; otherwise
+  `/me/verification/phone*` return honest `501`. `phone_verified` is only set on success.
+- **Headers & proxy trust:** `nosniff`, `DENY`, `no-referrer`, `Cache-Control: no-store` on
+  `/auth` and `/me`, HSTS on HTTPS or `X-Forwarded-Proto: https` only when
+  `TRUST_PROXY_HEADERS=true` (default false — forwarded headers are never trusted blindly).
+- **No secrets logged or returned** in API responses; provider failures return generic errors.
+
 ## Tests
 
 ```powershell
@@ -55,10 +84,11 @@ python -m pytest -q
 Tests run against an isolated temporary SQLite database created from the Alembic
 migrations, so your local `bulkpool.db` is never touched.
 
-## Implemented backend core (behavior verified by 24 pytest tests)
-- Signup/login with Argon2 password hashing and JWT bearer tokens
+## Implemented backend core (behavior verified by 34 pytest tests)
+- Argon2id hashing, revocable DB sessions, real logout, password change/reset, email OTP,
+  optional Twilio phone verification, DB-backed rate limits/lockouts, security headers
 - Persistent `GET/PATCH /me` (email, phone, location, bio, validated image avatar),
-  persistent `PUT /me/settings`, backend-enforced verification flags, soft deactivation
+  persistent `PUT /me/settings`, server-enforced verification flags, soft deactivation
 - `POST/GET /support/disputes` with pool validation and per-user isolation
 - Multipart `POST/PATCH /pools` matching the frontend form, including persisted
   `link`, `tiers`, `moqRange`, `tracking`, attachment metadata and image thumbnails
@@ -70,13 +100,14 @@ migrations, so your local `bulkpool.db` is never touched.
   messages and WebSocket broadcast
 
 ## Known gaps (not disguised as complete)
-- Frontend still does not send `consent`, call `/quotes`, use WebSockets/polling, or handle
-  `Expired`; muted/archived flags remain client-only.
+- Frontend still does not send `consent`, call `/quotes`, use WebSockets/polling, handle
+  `Expired`, or provide a password-reset confirmation screen (backend confirm endpoint is
+  API-only); muted/archived flags remain client-only.
+- `DELETE /me` is soft deactivation; no personal data export yet; no refresh tokens
+  (access tokens are short-lived and revocable); no security audit log yet.
 - SQLite is the local default. Set `DATABASE_URL` (and install the matching driver)
   for PostgreSQL/TiDB before deployment. Uploads use local disk (use S3/R2 in production).
-- Email OTP, password reset, phone OTP, account export, persistent refresh/revocation
-  and login lockouts are not implemented; these endpoints return explicit 501 responses.
 - WebSocket broadcast is in-memory (single process); DB-backed fan-out and activity
-  timeline, matching, geocoding proxy, notifications and job queue remain for Phase 4/5.
+  timeline, matching, geocoding proxy, notifications and job queue remain for Phase 5.
 - This is a development MVP, not production-ready. Never commit `.env`, database
-  files, uploads, or secrets.
+  files, uploads, `.local_outbox/`, or secrets.

@@ -3,14 +3,13 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-import jwt
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Message, User
+from ..models import Message
 from ..schemas import ConversationIn, MessageIn
-from ..security import ALGORITHM, SECRET_KEY, current_user
+from ..security import authenticate_websocket_token, current_user
 from ..services.conversations import (
     create_conversation,
     list_conversations,
@@ -88,16 +87,10 @@ def mark_read(cid: str, user=Depends(current_user), db: Session = Depends(get_db
 
 @router.websocket("/ws/conversations/{cid}")
 async def websocket_chat(ws: WebSocket, cid: str, token: str):
-    try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        uid = int(payload["sub"])
-    except Exception:
-        await ws.close(code=1008)
-        return
     db = next(get_db())
     try:
-        user = db.get(User, uid)
-        if not user or not user.active:
+        user = authenticate_websocket_token(db, token)
+        if user is None:
             await ws.close(code=1008)
             return
         convo, _ = resolve_conversation(db, cid, user)

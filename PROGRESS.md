@@ -1,9 +1,9 @@
 # BulkPool Progress Log
 
 Branch: `backend-development`. No commits, pushes or deployments made.
-Real `backend/bulkpool.db` preserved byte-for-byte throughout:
-SHA-256 `54fe6c79848cdb396d8fff149687efde0a116d68ccd626984ec0effa864c1134`
-(8 original tables, 0 rows; not stamped or modified).
+Real `backend/bulkpool.db` was never modified by these implementation sessions; current
+SHA-256 `1c123496ad6565255cab518f490da1e968b69c20529982b0251b668b586c5917`
+(8 original tables, 1 user row created by the user; no `alembic_version` yet).
 
 ## 2026-12-25 — Step 0: Foundation & safety net ✅
 
@@ -102,16 +102,53 @@ SHA-256 `1c123496ad6565255cab518f490da1e968b69c20529982b0251b668b586c5917`.
 - For your real DB: `cd backend; alembic upgrade head` (or `alembic stamp 0001_initial`
   first if it has no `alembic_version` yet).
 
-## Remaining issues (Phase 4/5, not implemented)
-1. **Auth (Phase 4):** email OTP/magic links, password reset, phone OTP remain honest 501;
-   `DELETE /me` is soft deactivation; no data export, rate limits/lockouts or refresh/revocation.
-2. **Scale (Phase 4/5):** local-disk uploads (move to S3/R2), in-memory WS broadcast
-   (needs `LISTEN/NOTIFY`/polling), client-only muted/archived flags, no activity timeline,
-   matching, geocoding proxy/spatial search, notifications, job queue, CI/backups/monitoring.
-3. **Frontend (do not modify without approval):** does not send `consent` on join (backend
+## 2026-12-26 — Phase 4: Authentication and Security ✅
+
+**Changed / added (initial implementation):**
+- `app/core/config.py`, `.env.example`, `backend/.gitignore` — provider, proxy-trust,
+  session and rate-limit settings; `.local_outbox/` ignored.
+- `app/core/email.py`, `app/core/sms.py`, `app/core/time.py` *(new)* — Resend/local-outbox
+  email provider, optional Twilio SMS provider, UTC helpers.
+- `app/models.py`, `alembic/versions/0004_auth_security.py` *(new)* — `sessions`,
+  `auth_credentials`, `auth_rate_limits` tables with unique indexes.
+- `app/security.py`, `app/services/auth.py` *(new)*, `app/services/rate_limit.py` *(new)* —
+  Argon2id, JWT with `jti`, active-session checks (HTTP + WebSocket), single-use hashed
+  credentials, DB-backed rate limits/lockouts.
+- `app/routers/auth.py`, `app/routers/profile.py`, `app/routers/messages.py`,
+  `app/schemas.py`, `app/main.py` — session lifecycle, OTP/reset endpoints, phone
+  verification, `POST /me/password`, security headers, CORS `max_age`.
+- `tests/conftest.py`, `tests/test_foundation.py`, `tests/test_phase4.py` *(new)* —
+  auth/session/rate-limit/OTP/reset/phone/authorization tests.
+
+**Finalization (same phase):**
+- Fixed off-by-one in `test_signup_otp_and_reset_rate_limits` without weakening limits.
+- Fixed concurrent `AuthRateLimit` row-creation race using savepoint + unique constraint +
+  `SELECT ... FOR UPDATE` (`_ensure_row`) for SQLite/PostgreSQL/TiDB, plus 4-process
+  regression test.
+- Local outbox responses now state that no email was delivered; added test.
+- HSTS honors `X-Forwarded-Proto` only when `TRUST_PROXY_HEADERS=true`; added test.
+- Removed unused imports (`needs_rehash`, `timezone`, test imports) and formatting cleanup.
+
+**Verified:**
+- Full suite `python -m pytest -q` → **34 passed, 1 warning** (Starlette `httpx`/`httpx2`
+  deprecation warning from installed library).
+- Alembic on fresh DB and on a **copy** of the real DB (`stamp 0001_initial` → `upgrade head`
+  → `check`): "No new upgrade operations detected"; copy version `0004_auth_security`,
+  1 user row preserved, 15 tables; real DB SHA-256 unchanged.
+
+## Remaining issues (Phase 5, not implemented)
+1. **Providers:** `EMAIL_PROVIDER=none` returns honest 503 for OTP/reset, `SMS_PROVIDER=none`
+   returns honest 501 for phone verification; configure `RESEND_*` / `EMAIL_PROVIDER=local`
+   (dev only) / `TWILIO_*` when needed. Frontend has no password-reset confirm screen.
+2. **Auth limitations:** `DELETE /me` is soft deactivation (no permanent erasure or data
+   export); no refresh tokens; legacy pre-Phase-4 tokens are rejected after 0004; WS JWT
+   in query string; no security audit log yet.
+3. **Scale:** local-disk uploads (move to S3/R2), in-memory WS broadcast (needs
+   `LISTEN/NOTIFY`/polling), client-only muted/archived flags, no activity timeline,
+   matching, geocoding proxy, notifications, job queue, CI/backups/monitoring.
+4. **Frontend (do not modify without approval):** does not send `consent` on join (backend
    records `False`), does not call `/quotes`, no WebSocket/polling client, ignores `Expired`,
    broken SW path `js/main.js:10` (`'sw.js'` vs `js/sw.js`), `sel.estPrice` uses `goal`.
 
 ## Next step (awaiting approval)
-**Phase 4 — Auth & platform services** (OTP/reset/lockouts/revocation/deletion/export,
-then matching, geo, uploads, notifications and jobs). Stop after Phase 4.
+**Phase 5 — Platform features & production hardening.** Stop after Phase 4 and wait for review.

@@ -255,15 +255,12 @@ def test_conversations_messages_read_tracking_and_websocket_auth(client: TestCli
 @pytest.mark.parametrize(
     "path,payload",
     [
-        ("/auth/otp/request", {"email": "a@example.com"}),
-        ("/auth/otp/verify", {"email": "a@example.com", "code": "123456"}),
-        ("/auth/password/reset", {"email": "a@example.com"}),
         ("/me/verification/phone", {"phone": "+923001234567"}),
         ("/me/verification/phone/confirm", {"code": "123456"}),
     ],
 )
-def test_unimplemented_features_are_explicit_501(client: TestClient, auth_headers, path, payload):
-    """Unfinished features must stay visibly unimplemented, never fake success."""
+def test_unimplemented_phone_features_are_explicit_501(client: TestClient, auth_headers, path, payload):
+    """Phone verification without a configured SMS provider stays visibly unavailable."""
     _, _ = auth_headers("Honest", "honest@example.com")
     headers = {"Authorization": f"Bearer {client.post('/auth/login', json={'email': 'honest@example.com', 'password': 'StrongPass123!'}).json()['token']}"}
     res = client.post(path, headers=headers, json=payload)

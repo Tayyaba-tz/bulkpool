@@ -67,22 +67,55 @@ execution log.
 - Muted/archived remain client-side flags; `DELETE /me` stays soft deactivation (Phase 4
   will address permanent erasure and export).
 
-## Phase 4 — Auth & platform services (next)
-- Email OTP / magic links / password reset (Resend), phone OTP, verification workflows.
-- Rate limiting (`slowapi`), login attempt limits and temporary account locks.
-- Refresh tokens / revocation (DB-backed), real logout, CSRF review, real deletion + export.
-- Pool activity timeline table; matching API; geocoding proxy/cache + spatial search.
-- S3/R2 upload storage with signed URLs; notifications & DB job queue; share/referral,
-  recurring orders, savings summary.
+## Phase 4 — Authentication and Security ✅ (completed)
+**Completed:**
+- **Password & tokens:** explicit Argon2id (`m=65536, t=3, p=4`, 32-byte hash, 16-byte salt),
+  safe verification of malformed hashes, `needs_rehash` upgrade on login; JWT HS256 with
+  `sub`, `jti`, `typ`, `iss`, `aud`, `iat`, `exp`; no insecure defaults.
+- **Sessions (`sessions` table):** every token has a tracked row with `token_hash` (SHA-256),
+  `expires_at`, `revoked_at`, `last_used_at`. `current_user` and `authenticate_websocket_token`
+  validate claims + DB session + active user. `/auth/logout` revokes the current session;
+  `DELETE /me`, `POST /me/password`, `POST /auth/password/reset/confirm` and email/phone
+  changes revoke sessions appropriately. Pre-Phase-4 stateless tokens are intentionally
+  rejected (unrevocable otherwise).
+- **Rate limiting (`auth_rate_limits` table):** hashed IP/email scopes, DB unique constraint
+  + savepoint-protected insert + `SELECT ... FOR UPDATE` on RDBMS for row creation/updates
+  (safe across processes, not just Python locks); configurable login failure lockouts,
+  per-IP/email signup, OTP request/verify, reset and reset-confirm limits; login attempts
+  serialized per email; consistent error messages.
+- **Email (`app/core/email.py`):** `EmailProvider` abstraction with Resend (`httpx`) or
+  opt-in `local` outbox (`EMAIL_PROVIDER=local`, development only, git-ignored
+  `.local_outbox/`, response wording never claims delivery); honest `503` when unconfigured.
+  `POST /auth/otp/request`, `/auth/otp/verify`, `/auth/password/reset`,
+  `/auth/password/reset/confirm`; 6-digit OTPs and 32-byte reset tokens stored only as
+  keyed HMAC-SHA256 hashes, expiring, single-use, attempt-capped; prior OTPs invalidated
+  on resend; no account enumeration; email verified on OTP or reset completion.
+- **Phone (`app/core/sms.py`):** real Twilio verification when `SMS_PROVIDER=twilio` and
+  `TWILIO_*` are configured; otherwise honest `501`; `phone_verified` only after valid code.
+- **Hardening:** `EmailStr` on signup/login; mass-assignment ignored; security headers
+  (`nosniff`, `DENY`, `no-referrer`, `Cache-Control: no-store` on `/auth`/`/me`, HSTS on
+  HTTPS or `X-Forwarded-Proto: https` only when `TRUST_PROXY_HEADERS=true`); CORS allow-list
+  with `max_age=600`; no secrets in logs/responses.
+- Alembic `0004_auth_security`; 10 Phase 4 tests + 3 regression tests (34 total tests pass).
 
-## Step 5 — Platform features
+**Design decisions:**
+- No Redis/new services: DB tables provide revocation, credential storage and rate limits
+  shared across processes on PostgreSQL/TiDB; SQLite uses savepoints + unique constraints
+  plus in-process locks for local development.
+- `TRUST_PROXY_HEADERS` defaults to `false`: forwarded headers are never trusted unless
+  explicitly enabled behind a TLS-terminating reverse proxy.
+
+## Phase 5 — Platform features & production hardening (next)
 - Matching/scoring API, duplicate merge suggestions, saved search alerts.
 - Geospatial bounds/radius queries + geocoding proxy/cache/rate limit + location privacy.
 - S3/R2-compatible upload storage with signed URLs (replacing local disk for production).
 - Notifications (in-app table, email digests, push, Telegram), 80%/95%/48h/24h/2h triggers.
 - DB job queue + scheduler, share/referral tracking, recurring orders, savings summary.
-
-## Phase 5 — Production hardening & deployment
+- Pool activity timeline, events/audit logs, `structlog`, CI, backups, uptime monitoring.
+- Frontend (with approval): WebSocket client + polling fallback, quote UI, reset-confirm UI.
+- Deployment: driver + `DATABASE_URL` for Neon PostgreSQL or TiDB Cloud; HTTPS deploy of
+  frontend (GitHub Pages / Cloudflare Pages / Vercel) and backend (Render / Fly.io /
+  Cloudflare Tunnel), Docker packaging.
 - Events/audit tables, `structlog`, `pytest` CI, weekly `pg_dump`/DB backups, uptime monitor.
 - Driver + `DATABASE_URL` for Neon PostgreSQL or TiDB Cloud; CORS with production origins;
   HTTPS deploy of frontend (GitHub Pages / Cloudflare Pages / Vercel) and backend

@@ -15,13 +15,25 @@ os.environ["DATABASE_URL"] = f"sqlite:///{(_TEST_DB_DIR / 'test.db').as_posix()}
 os.environ["UPLOAD_DIR"] = str(_TEST_DB_DIR / "uploads")
 os.environ["SECRET_KEY"] = "test-only-secret-key-at-least-32-characters-long-0123456789"
 os.environ["ACCESS_TOKEN_MINUTES"] = "60"
+os.environ["EMAIL_PROVIDER"] = "none"
+os.environ["SMS_PROVIDER"] = "none"
+# Generous defaults so unrelated test suites aren't tripped by auth rate limits;
+# Phase 4 tests override settings explicitly with strict limits.
+os.environ["SIGNUP_MAX_PER_IP_PER_HOUR"] = "10000"
+os.environ["LOGIN_MAX_PER_IP_PER_MINUTE"] = "10000"
+os.environ["LOGIN_MAX_PER_EMAIL_PER_MINUTE"] = "10000"
+os.environ["LOGIN_MAX_FAILURES"] = "10000"
+os.environ["OTP_REQUEST_MAX_PER_EMAIL_PER_HOUR"] = "10000"
+os.environ["OTP_REQUEST_MAX_PER_IP_PER_HOUR"] = "10000"
+os.environ["OTP_VERIFY_MAX_PER_EMAIL_PER_15M"] = "10000"
+os.environ["RESET_MAX_PER_EMAIL_PER_HOUR"] = "10000"
+os.environ["RESET_MAX_PER_IP_PER_HOUR"] = "10000"
 
 import pytest  # noqa: E402
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.core.config import settings  # noqa: E402
 from app.database import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
 

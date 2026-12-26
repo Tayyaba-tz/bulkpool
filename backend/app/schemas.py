@@ -22,13 +22,44 @@ TRACKING = (
 
 class SignupIn(BaseModel):
     name: str = Field(min_length=2, max_length=100)
-    email: str = Field(min_length=5, max_length=255)
+    email: EmailStr
     password: str = Field(min_length=8, max_length=128)
 
 
 class LoginIn(BaseModel):
-    email: str
-    password: str
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+
+class OtpRequestIn(BaseModel):
+    email: EmailStr
+
+
+class OtpVerifyIn(BaseModel):
+    email: EmailStr
+    code: str = Field(min_length=4, max_length=8, pattern=r"^\d{4,8}$")
+
+
+class PasswordResetIn(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetConfirmIn(BaseModel):
+    token: str = Field(min_length=16, max_length=200)
+    newPassword: str = Field(min_length=8, max_length=128)
+
+
+class PasswordChangeIn(BaseModel):
+    currentPassword: str = Field(min_length=1, max_length=128)
+    newPassword: str = Field(min_length=8, max_length=128)
+
+
+class PhoneStartIn(BaseModel):
+    phone: str = Field(min_length=7, max_length=40, pattern=r"^\+?[0-9\s\-()]{7,40}$")
+
+
+class PhoneConfirmIn(BaseModel):
+    code: str = Field(min_length=4, max_length=8, pattern=r"^\d{4,8}$")
 
 
 class ProfilePatch(BaseModel):

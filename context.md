@@ -1,9 +1,9 @@
 # BulkPool — Project Context (for humans and AI assistants)
 
-> **Checkpoint: end of Phase 3** (2026-12-25). Backend core functionality is complete across
-> assigned Tasks 1, 2, 4 and 6: persistent profile/settings, disputes, honest consent,
-> concurrency-safe joins, frontend-compatible conversations with real unread counts, and
-> validated/expiry-aware quotes. No commits, pushes or deployments have been made.
+> **Checkpoint: end of Phase 4 (Authentication and Security)** (2026-12-26). Backend core is
+> complete across assigned Tasks 1, 2, 4 and 6 with revocable DB sessions, Argon2id,
+> DB-backed rate limits/lockouts, email OTP + password reset and optional phone verification.
+> 34 automated tests pass. No commits, pushes or deployments have been made.
 
 ## 1. What BulkPool is
 
@@ -44,24 +44,33 @@ bulkpool/                 # static vanilla-JS frontend (root = deployable static
   IMPLEMENTATION_PLAN.md  # phased roadmap and decisions
   PROGRESS.md             # checkpoint log
 backend/
-  app/core/config.py      # env-driven settings (DATABASE_URL, SECRET_KEY, CORS, upload limits)
-  app/core/upload.py      # safe upload validation, randomized storage, Pillow thumbnails
+  app/core/config.py      # env-driven settings (DATABASE_URL, SECRET_KEY, CORS, limits, providers)
+  app/core/{email,sms,upload,time}.py  # provider abstractions, safe uploads, UTC helpers
   app/database.py, app/models.py, app/schemas.py, app/security.py
-  app/services/           # accounts, pools, conversations, quotes (business logic)
+  app/services/           # accounts, auth, pools, conversations, quotes, rate_limit
   app/routers/            # auth, profile, pools, quotes, messages, support (thin HTTP layer)
-  app/main.py             # FastAPI app, CORS, string-detail 422 handler, /health
-  alembic/                # 0001_initial, 0002_pool_details, 0003_phase3_contract
+  app/main.py             # FastAPI app, CORS, security headers, 422 string detail, /health
+  alembic/                # 0001_initial, 0002_pool_details, 0003_phase3_contract, 0004_auth_security
   tests/                  # pytest + TestClient, isolated temp SQLite DB (never touches real DB)
   .env.example, .env (git-ignored), pytest.ini, requirements.txt, README_BACKEND.md
 ```
 
 **Architecture decisions:** FastAPI + sync SQLAlchemy 2.0 + Pydantic v2 + Alembic + pytest.
-Sync endpoints run in FastAPI's thread pool and work identically on SQLite (dev/tests) and
-PostgreSQL/TiDB (production) via a DB driver; only WebSocket handlers are `async`. Secrets
-and config come only from environment / git-ignored `backend/.env`; `SECRET_KEY` has no
+Sync endpoints run in FastAPI's thread pool and work on SQLite (dev/tests) and PostgreSQL/TiDB
+(production) via a DB driver; only WebSocket handlers are `async`. Secrets and provider
+credentials come only from environment / git-ignored `backend/.env`; `SECRET_KEY` has no
 default and must be >= 32 chars. `Base.metadata.create_all()` is removed from startup —
-schema changes go through Alembic. Concurrency-safe pool demand changes use
-`SELECT ... FOR UPDATE` on PostgreSQL/TiDB plus a per-pool process lock for SQLite.
+schema changes go through Alembic. Pool demand changes use `SELECT ... FOR UPDATE` on
+RDBMS + per-pool SQLite lock; rate limits use DB unique constraints + savepoints + row locks.
+
+**Security decisions (Phase 4):** Argon2id (64 MiB, t=3, p=4) with rehash-on-login; every JWT
+has a `jti` tracked in `sessions` with SHA-256 token hash and `revoked_at`, validated on both
+HTTP and WebSocket. Logout, password change/reset, email/phone change and deactivation revoke
+sessions. Rate limits/lockouts are DB-backed with hashed IP/email scopes and configurable
+windows. OTPs and reset tokens are stored only as keyed HMAC-SHA256 hashes, single-use,
+expiring, attempt-capped. Email via Resend or opt-in `local` outbox (never claims delivery);
+SMS via optional Twilio; otherwise honest 503/501. `X-Forwarded-*` is ignored unless
+`TRUST_PROXY_HEADERS=true`, including for HSTS.
 
 ## 4. How to run locally (for testing)
 
@@ -81,6 +90,8 @@ py -m http.server 5500                     # http://localhost:5500/#login
 Then hard-reload (`Ctrl+F5`) so the browser loads `js/config.js` with
 `apiBase: 'http://127.0.0.1:8000'`. Backend tests: `cd backend; python -m pytest -q`.
 Alembic: `cd backend; alembic upgrade head` (see `PROGRESS.md` for adopting the existing DB).
+For local email verification/reset testing set `EMAIL_PROVIDER=local` in `backend/.env` and
+read codes/links from `backend/.local_outbox/` (no real email is sent).
 
 ## 5. Phase map and current position
 
@@ -89,28 +100,33 @@ Alembic: `cd backend; alembic upgrade head` (see `PROGRESS.md` for adopting the 
 | **Step 0 — Foundation & safety net** | Env config, no default secret, Alembic baseline, pytest harness | ✅ Done |
 | **Step 2 — Pool API contract** | Multipart `POST/PATCH /pools`, persist all fields/tiers/attachments, safe files, tests | ✅ Done |
 | **Phase 3 — Core contract completion** | Persistent settings/email/avatar, disputes, honest consent, concurrency-safe joins, logical conversation IDs + unread/read tracking, quote validation/expiry/pricing | ✅ Done |
-| **Phase 4 — Auth & platform services** | Email OTP/magic links, password reset, phone OTP, rate limits/lockouts, refresh/revocation, real deletion + export, matching, geocoding/spatial search, S3/R2 uploads, notifications & job queue | ⬜ Next |
-| **Phase 5 — Production hardening & deploy** | Quote UI/frontend WS client (with approval), events/audit, structlog, CI, backups, uptime monitoring, HTTPS deploy | ⬜ Not started |
+| **Phase 4 — Authentication and Security** | Argon2id, DB-backed revocable sessions, rate limits/lockouts, email OTP/reset, optional phone verification, security headers | ✅ Done |
+| **Phase 5 — Platform features & production hardening** | Matching, geocoding/spatial search, S3/R2 uploads, notifications & job queue, events/audit, CI/backups, deployment, frontend WS/quote UI with approval | ⬜ Next |
 
 **Overall:** backend core across your four assigned tasks is functionally complete locally
-(24 automated tests); production hardening, external providers and deployment remain.
+(34 automated tests); external providers, platform features and deployment remain.
 Frontend UI is ~90% complete.
 
-## 6. Known unresolved issues (as of Phase 3)
+## 6. Known unresolved issues (as of Phase 4)
 
-- **Honest 501 (Phase 4):** `/auth/otp/*`, `/auth/password/reset`,
-  `/me/verification/phone*` are not configured; `DELETE /me` is soft deactivation (not
-  permanent erasure) and there is no `GET /me/export`; no rate limits/lockouts or refresh/
-  revocation; `SECRET_KEY` must come from env (local git-ignored `.env` exists).
-- **Production scale (Phase 4/5):** uploads use local disk (move to S3/R2 for multiple
-  instances); WebSocket broadcast is in-memory (needs `LISTEN/NOTIFY` or DB polling for
-  multi-process); muted/archived flags are client-only; PostgreSQL/TiDB driver listed in
-  requirements is not installed in the local SQLite venv; no DB-backed real-time fan-out.
-- **Frontend gaps (do not modify without approval):** frontend does not send `consent` on
-  join (backend records `False` rather than faking consent), does not call `/quotes`, has
-  no WebSocket/polling client, ignores `Expired`, caches `config.js` via a broken SW
-  (`js/main.js:10` registers `'sw.js'` while file is `js/sw.js`), and `sel.estPrice` uses
-  `goal` rather than current demand.
+- **Providers not configured by default:** `EMAIL_PROVIDER=none` → `/auth/otp/request` and
+  `/auth/password/reset` return honest `503`; `SMS_PROVIDER=none` → phone endpoints return
+  honest `501`. Configure `RESEND_API_KEY`/`EMAIL_FROM` or `EMAIL_PROVIDER=local` (dev only)
+  and `TWILIO_*` as documented in `backend/.env.example`.
+- **Frontend gaps (do not modify without approval):** no password-reset confirm screen
+  (`POST /auth/password/reset/confirm` is API-only; outbox link points to `/#reset-password`),
+  does not send `consent` on join, does not call `/quotes`, has no WebSocket/polling client,
+  ignores `Expired`, broken SW path `js/main.js:10` (`'sw.js'` vs `js/sw.js`), `sel.estPrice`
+  uses `goal` rather than current demand.
+- **Remaining auth limitations:** `DELETE /me` is soft deactivation (no permanent erasure or
+  `GET /me/export`); no refresh tokens (access tokens are short-lived and revocable); legacy
+  pre-Phase-4 stateless tokens are rejected once migration 0004 is applied (users sign in
+  once again); WebSocket JWT in query string (proxy logs) retained for browser API
+  compatibility; no security audit log yet.
+- **Production scale (Phase 5):** local-disk uploads (move to S3/R2), in-memory WebSocket
+  broadcast (needs `LISTEN/NOTIFY`/polling across processes), client-only muted/archived
+  flags, PostgreSQL/TiDB driver listed in requirements but not installed in local SQLite venv,
+  no CI/backups/monitoring.
 
 ## 7. Deployment compatibility (GitHub Pages, Cloudflare, TiDB)
 
@@ -125,8 +141,8 @@ Frontend UI is ~90% complete.
   MySQL-friendly equivalents.
 - **Doc-exact stack:** Vercel (frontend) + Render (FastAPI) + Neon PostgreSQL (PostGIS,
   pg_trgm, `LISTEN/NOTIFY`, `SKIP LOCKED`).
-- Never commit `.env`, `*.db`, `uploads/`, keys or secrets. Do not push or deploy without
-  explicit approval.
+- Never commit `.env`, `*.db`, `uploads/`, `.local_outbox/`, keys or secrets. Do not push or
+  deploy without explicit approval.
 
 ## 8. Rules for AI assistants working here
 
@@ -138,6 +154,6 @@ Frontend UI is ~90% complete.
    directly or use `create_all()` at startup.
 4. Write behavioral `pytest` tests (real request formats, authorization, persistence,
    error messages) and run the full suite after each step.
-5. Never fake success or leave unfinished features disguised as complete — explicit 501 is
-   acceptable, silent no-ops are not.
+5. Never fake success or leave unfinished features disguised as complete — explicit 501/503
+   is acceptable, silent no-ops are not.
 6. Update `context.md`, `IMPLEMENTATION_PLAN.md` and `PROGRESS.md` after every meaningful step.
