@@ -4434,3 +4434,31 @@ body.sidebar-collapsed .sidebar .guest-card {
 .banner-link{color:inherit;font-weight:700;text-decoration:underline}
 
 .password-form{margin-top:18px}.password-form .field{max-width:420px}
+
+/* ---------- demand map sizing: the row and the map share one height, so nothing spills over ---------- */
+.map-layout{--map-h:clamp(420px,calc(100vh - 110px),760px);height:var(--map-h);min-height:0}
+.map-layout>*{min-width:0;min-height:0}
+.map-layout .map-canvas.live{height:100%;min-height:0;max-height:none}
+.map-layout .map-results{height:100%;max-height:none}
+.map-results .results-head{flex:none}
+.map-results #area-list{flex:1;min-height:0}
+/* keep the legend clear of the map credits, and the details panel clear of the search bar */
+.map-canvas .map-legend{bottom:36px;max-width:calc(100% - 28px)}
+.map-canvas .map-notice{bottom:84px}
+.map-canvas .pool-panel{z-index:7;max-height:calc(100% - 28px)}
+@media (max-width:1100px){
+  .map-layout{height:auto}
+  .map-layout .map-canvas.live{height:clamp(360px,70vh,600px)}
+  .map-layout .map-results{height:auto}
+  .map-results #area-list{overflow:visible}
+}
+@media (max-width:640px){
+  .map-layout .map-canvas.live{height:clamp(380px,65vh,520px)}
+  .map-canvas .map-legend{left:10px;bottom:36px;font-size:12px}
+  .map-canvas .map-zoom{bottom:116px}
+  .map-canvas .pool-panel{bottom:10px;max-height:calc(100% - 20px)}
+}
+/* phones held sideways */
+@media (max-height:500px) and (max-width:1100px){
+  .map-layout .map-canvas.live{height:max(300px,calc(100vh - 80px))}
+}
