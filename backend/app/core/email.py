@@ -19,6 +19,7 @@ class EmailNotConfiguredError(RuntimeError):
 class EmailProvider(Protocol):
     def send_otp(self, email: str, code: str, ttl_minutes: int) -> None: ...
     def send_password_reset(self, email: str, link: str, ttl_minutes: int) -> None: ...
+    def send_message(self, email: str, subject: str, text: str) -> None: ...
 
 
 class ResendEmailProvider:
@@ -36,6 +37,9 @@ class ResendEmailProvider:
         if response.status_code >= 400:
             # Do not log response bodies or secrets; expose only a generic failure.
             raise EmailNotConfiguredError("Email provider rejected the message.")
+
+    def send_message(self, email: str, subject: str, text: str) -> None:
+        self._send(email, subject, text)
 
     def send_otp(self, email: str, code: str, ttl_minutes: int) -> None:
         self._send(
@@ -74,6 +78,9 @@ class LocalOutboxEmailProvider:
         (self.outbox_dir / f"{uuid.uuid4().hex}.json").write_text(
             json.dumps(payload, indent=2), encoding="utf-8"
         )
+
+    def send_message(self, email: str, subject: str, text: str) -> None:
+        self._write(email, subject, text)
 
     def send_otp(self, email: str, code: str, ttl_minutes: int) -> None:
         self._write(email, "Your BulkPool sign-in code", f"One-time code: {code} (expires in {ttl_minutes} min)")

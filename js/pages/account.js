@@ -89,6 +89,27 @@ ${BP.isLive() ? '' : ui.notice('info', '<strong>Verification needs the server.</
   BP.registerPage('verify', { render: verifyRender, mount: verifyMount, destroy() { stopCam(); if (BP.registerPage.__verifyCleanup) BP.registerPage.__verifyCleanup(); } });
 
   /* ================= Settings ================= */
+  function alertsCard() {
+    const cats = ['Electronics', 'Home & Living', 'Office', 'Packaging', 'Other'];
+    return `<form id="alert-form" class="settings-form password-form" novalidate><section class="card setting-card"><h2>Saved alerts</h2><p class="form-sub">Get notified when someone posts a matching pool. Fill in at least one field.</p><div class="field"><label for="al-key">Keyword</label><input id="al-key" maxlength="80" placeholder="e.g. lamp"></div><div class="field"><label for="al-cat">Category</label><select id="al-cat"><option value="">Any category</option>${cats.map((c) => `<option>${esc(c)}</option>`).join('')}</select></div><div class="field"><label for="al-city">City</label><input id="al-city" maxlength="100" placeholder="Any city"></div><div class="form-message" id="al-msg"></div><button class="btn btn-primary" type="submit">Save alert</button><ul class="file-list" id="alert-list" aria-label="Your saved alerts"></ul></section></form>`;
+  }
+  function alertsMount(v) {
+    const form = $('#alert-form', v); if (!form) return;
+    const list = $('#alert-list', form), msg = $('#al-msg', form);
+    const fail = (er) => ui.formMessage(msg, 'error', ui.friendlyError(er));
+    const paint = async () => {
+      const rows = await D.alerts();
+      list.innerHTML = rows.map((a) => { const text = [a.keyword && `“${a.keyword}”`, a.category, a.city].filter(Boolean).join(' · '); return `<li><span class="file-meta"><strong>${esc(text)}</strong></span><button type="button" class="icon-btn" data-alert="${a.id}" aria-label="Delete alert ${esc(text)}">${icon('trash')}</button></li>`; }).join('');
+    };
+    list.addEventListener('click', async (e) => { const b = e.target.closest('[data-alert]'); if (!b) return; try { await D.removeAlert(b.dataset.alert); await paint(); } catch (er) { fail(er); } });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); ui.formMessage(msg, '', '');
+      const alert = { keyword: $('#al-key', form).value.trim(), category: $('#al-cat', form).value, city: $('#al-city', form).value.trim() };
+      if (!alert.keyword && !alert.category && !alert.city) return ui.formMessage(msg, 'error', 'Enter a keyword, category or city.');
+      try { await D.addAlert(alert); form.reset(); await paint(); ui.formMessage(msg, 'success', 'Alert saved.'); } catch (er) { fail(er); }
+    });
+    paint().catch(fail);
+  }
   function passwordCard() {
     const field = (id, label, auto) => `<div class="field"><label for="${id}">${label} <abbr title="required">*</abbr></label><input id="${id}" type="password" autocomplete="${auto}" maxlength="128" required></div>`;
     return `<form id="password-form" class="settings-form password-form" novalidate><section class="card setting-card"><h2>Password</h2><p class="form-sub">Changing it signs you out on your other devices.</p>${field('pw-current', 'Current password', 'current-password')}${field('pw-new', 'New password (at least 8 characters)', 'new-password')}${field('pw-again', 'Repeat the new password', 'new-password')}<div class="form-message" id="pw-msg"></div><button class="btn btn-primary" type="submit">Change password</button></section></form>`;
@@ -114,16 +135,17 @@ ${BP.isLive() ? '' : ui.notice('info', '<strong>Verification needs the server.</
   function settingsRender() {
     const s = S.settings;
     return `${ui.pageHead('PREFERENCES', 'Settings', 'Choose how your workspace behaves.')}
-<form id="settings-form" class="settings-form" novalidate><section class="card setting-card"><h2>Notifications</h2><p class="form-sub">Choose which activity updates appear in your workspace.</p>${ui.switch('s-milestones', s.milestones, 'Pool milestone updates', 'When a shared pool gets close to its MOQ, reaches it, or nears its deadline.')}${ui.switch('s-buyers', s.buyerMessages, 'Messages from buyers', 'New buyer conversations and group activity.')}${ui.switch('s-sellers', s.sellerMessages, 'Messages from sellers', 'Supplier replies and seller updates.')}</section>
+<form id="settings-form" class="settings-form" novalidate><section class="card setting-card"><h2>Notifications</h2><p class="form-sub">Choose which activity updates appear in your workspace.</p>${ui.switch('s-milestones', s.milestones, 'Pool milestone updates', 'When a shared pool gets close to its MOQ, reaches it, or nears its deadline.')}${ui.switch('s-buyers', s.buyerMessages, 'Messages from buyers', 'New buyer conversations and group activity.')}${ui.switch('s-sellers', s.sellerMessages, 'Messages from sellers', 'Supplier replies and seller updates.')}${BP.isLive() ? ui.switch('s-summaries', s.emailSummaries, 'Daily email summary', 'Unread pool updates and alert matches, sent to your verified email.') : ''}</section>
 <section class="card setting-card"><h2>Post visibility</h2><p class="form-sub">Manage how your requests are shown to the community.</p>${ui.switch('s-public', s.publicPosts, 'Show my posts in community pools', 'Your listing is labelled as your own and can be edited by you.')}${BP.isLive() ? '' : '<div class="notice notice-info inline"><span class="notice-icon">' + icon('info') + '</span><div>Sample data: settings are stored in this browser only.</div></div>'}</section>
 <section class="card setting-card" id="install-card" ${BP.canInstall() ? '' : 'hidden'}><h2>Install the app</h2><p class="form-sub">Add BulkPool to your home screen or desktop for quicker access.</p><button class="btn btn-outline" type="button" data-action="install">${icon('download')} Install BulkPool</button></section>
 ${BP.isLive() ? '' : `<section class="card setting-card"><h2>Sample data</h2><p class="form-sub">Reset pools, orders, messages and settings back to the original sample data.</p><button class="btn btn-danger-outline" type="button" id="reset-demo">Reset sample data</button></section>`}
-<div class="settings-actions"><span class="dirty-flag" id="dirty-flag" hidden>${icon('info')} Unsaved changes</span><button class="btn btn-primary" type="submit" id="save-settings" disabled>${icon('check')} Save settings</button></div></form>${BP.isLive() ? passwordCard() : ''}`;
+<div class="settings-actions"><span class="dirty-flag" id="dirty-flag" hidden>${icon('info')} Unsaved changes</span><button class="btn btn-primary" type="submit" id="save-settings" disabled>${icon('check')} Save settings</button></div></form>${BP.isLive() ? alertsCard() + passwordCard() : ''}`;
   }
   function settingsMount(v) {
     passwordMount(v);
+    alertsMount(v);
     const form = $('#settings-form', v), save = $('#save-settings', v), flag = $('#dirty-flag', v);
-    const read = () => ({ milestones: $('#s-milestones', v).checked, buyerMessages: $('#s-buyers', v).checked, sellerMessages: $('#s-sellers', v).checked, publicPosts: $('#s-public', v).checked });
+    const read = () => ({ milestones: $('#s-milestones', v).checked, buyerMessages: $('#s-buyers', v).checked, sellerMessages: $('#s-sellers', v).checked, publicPosts: $('#s-public', v).checked, ...($('#s-summaries', v) ? { emailSummaries: $('#s-summaries', v).checked } : {}) });
     const base = JSON.stringify(read());
     form.addEventListener('change', () => { const d = JSON.stringify(read()) !== base; save.disabled = !d; flag.hidden = !d; });
     form.addEventListener('submit', async (e) => { e.preventDefault(); ui.busy(save, true, 'Saving…'); try { await D.saveSettings(read()); ui.success(`Settings saved${BP.isLive() ? '' : ' in this browser'}.`); BP.rerender(); } catch (er) { ui.busy(save, false); ui.error(ui.friendlyError(er)); } });

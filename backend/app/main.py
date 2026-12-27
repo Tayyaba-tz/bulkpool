@@ -1,3 +1,6 @@
+import asyncio
+import os
+import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -12,8 +15,9 @@ from sqlalchemy.orm import Session
 from .core import config
 from .core.config import settings
 from .core.logs import setup_logging
+from .jobs.runner import run_forever
 from .database import get_db
-from .routers import auth, profile, pools, quotes, messages, support, events, uploads
+from .routers import auth, profile, pools, quotes, messages, support, events, uploads, tasks
 from .services.realtime import EventHub
 
 
@@ -22,9 +26,17 @@ async def lifespan(app: FastAPI):
     hub = EventHub()
     app.state.event_hub = hub
     await hub.broadcaster.start()
+    stop_jobs = threading.Event()
+    jobs_thread = None
+    if os.getenv("BACKGROUND_WORKER", "").strip().lower() in ("1", "true", "yes"):
+        jobs_thread = threading.Thread(target=run_forever, args=(stop_jobs,), daemon=True)
+        jobs_thread.start()
     try:
         yield
     finally:
+        stop_jobs.set()
+        if jobs_thread:
+            await asyncio.to_thread(jobs_thread.join, 10)
         await hub.broadcaster.stop()
         app.state.event_hub = None
 
@@ -86,6 +98,7 @@ app.include_router(messages.router)
 app.include_router(support.router)
 app.include_router(uploads.router)
 app.include_router(events.router)
+app.include_router(tasks.router)
 
 
 @app.exception_handler(RequestValidationError)

@@ -32,6 +32,7 @@ def test_profile_settings_and_supported_fields_persist(client: TestClient, auth_
         "buyerMessages": True,
         "sellerMessages": True,
         "publicPosts": True,
+        "emailSummaries": False,
     }
 
     saved = client.put(

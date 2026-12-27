@@ -132,13 +132,18 @@
 
   D.refresh = async function () {
     if (!live()) return;
-    const [me, pools, orders, convs] = await Promise.all([api.request('GET', '/me'), api.request('GET', '/pools'), api.request('GET', '/orders'), api.request('GET', '/conversations')]);
+    const [me, pools, orders, convs, notes] = await Promise.all([api.request('GET', '/me'), api.request('GET', '/pools'), api.request('GET', '/orders'), api.request('GET', '/conversations'), api.request('GET', '/me/notifications').catch(() => ({ items: [] }))]);
+    setServerNotes(notes.items || []);
     S.profile = { ...defaultProfile(), ...me, id: String(me.id), avatar: me.avatar || '' }; S.settings = { ...defaultSettings(), ...(me.settings || {}) };
     S.pools = (pools.items || pools).map(normalizePool); S.memberships = (orders.items || orders).map((o) => ({ poolId: o.poolId, qty: o.quantity ?? o.qty, ref: o.ref, note: o.note || '', joinedAt: typeof o.joinedAt === 'number' ? o.joinedAt : o.joinedAt ? Date.parse(o.joinedAt) : NOW() }));
     S.conversations = (convs.items || convs).map(toConversation);
     S.convMeta = {}; (convs.items || convs).forEach((c) => { S.convMeta[String(c.id)] = { unread: c.unread || 0, muted: !!c.muted, archived: !!c.archived }; });
     BP.emit('change');
   };
+  function setServerNotes(items) {
+    S.serverNotes = items; // ones read on another device count as read here
+    S.notifRead = [...new Set([...S.notifRead, ...items.filter((n) => n.read).map((n) => `srv:${n.id}`)])];
+  }
   function toConversation(c) { return { id: String(c.id), name: c.name, sub: c.subtitle || '', initials: c.initials || U.initials(c.name), role: c.role || 'buyer', poolId: c.poolId, kind: c.kind || 'direct', preview: c.lastMessage || '' }; }
   function normalizePool(p) { return { members: 0, participants: [], log: [], tiers: [], art: ART[p.cat] || 'art-paper', symbol: (p.name || '').slice(0, 3).toUpperCase(), ...p, qty: p.qty ?? p.demand ?? 0, goal: p.goal ?? p.moq ?? 0 }; }
 
@@ -188,12 +193,14 @@
   sel.counts = () => ({ orders: S.memberships.length, unread: sel.unreadTotal(), notifications: sel.notifications().filter((n) => !S.notifRead.includes(n.id)).length });
   sel.notifications = () => {
     const out = [], st = S.settings || defaultSettings();
+    /* Signed in, MOQ-reached and deadline notices come from the server, so they are not repeated here. */
+    if (live()) (S.serverNotes || []).forEach((n) => out.push({ id: `srv:${n.id}`, icon: n.kind === 'alert' ? 'trend' : n.kind === 'met' ? 'box' : 'clock', title: n.title, detail: n.detail, href: n.poolId ? `#order?id=${n.poolId}` : '#home' }));
     sel.orders().forEach((o) => {
       const p = o.pool, left = U.daysLeft(p.deadlineDate);
       if (st.milestones) {
-        if (p.qty >= p.goal) out.push({ id: `met:${p.id}`, icon: 'box', title: `${p.name} reached its MOQ`, detail: 'Review the next step with your pool', href: `#order?id=${p.id}` });
-        else if (sel.pct(p) >= 80) out.push({ id: `near:${p.id}:${p.qty}`, icon: 'trend', title: `${p.name} is close to MOQ`, detail: `${sel.remaining(p)} units left`, href: `#order?id=${p.id}` });
-        if (p.qty < p.goal && left != null && left >= 0 && left <= 2) out.push({ id: `due:${p.id}:${p.deadlineDate}`, icon: 'clock', title: `${p.name} ends ${left === 0 ? 'today' : `in ${left} day${left === 1 ? '' : 's'}`}`, detail: `${sel.remaining(p)} units still needed`, href: `#order?id=${p.id}` });
+        if (p.qty >= p.goal && !live()) out.push({ id: `met:${p.id}`, icon: 'box', title: `${p.name} reached its MOQ`, detail: 'Review the next step with your pool', href: `#order?id=${p.id}` });
+        else if (p.qty < p.goal && sel.pct(p) >= 80) out.push({ id: `near:${p.id}:${p.qty}`, icon: 'trend', title: `${p.name} is close to MOQ`, detail: `${sel.remaining(p)} units left`, href: `#order?id=${p.id}` });
+        if (!live() && p.qty < p.goal && left != null && left >= 0 && left <= 2) out.push({ id: `due:${p.id}:${p.deadlineDate}`, icon: 'clock', title: `${p.name} ends ${left === 0 ? 'today' : `in ${left} day${left === 1 ? '' : 's'}`}`, detail: `${sel.remaining(p)} units still needed`, href: `#order?id=${p.id}` });
       }
     });
     S.conversations.forEach((c) => {
@@ -344,6 +351,17 @@
     if (before !== JSON.stringify([S.conversations, S.convMeta])) BP.emit('change');
     for (const id of stale) await D.syncMessages(id);
   };
+  /* Reminders and alert matches are produced by the server's background jobs. */
+  D.syncNotifications = async () => {
+    if (!live()) return;
+    const res = await api.request('GET', '/me/notifications');
+    if (!live()) return;
+    const items = res.items || [];
+    if (JSON.stringify(items) !== JSON.stringify(S.serverNotes)) { setServerNotes(items); BP.emit('change'); }
+  };
+  D.alerts = async () => (await api.request('GET', '/me/alerts')).items;
+  D.addAlert = (alert) => api.request('POST', '/me/alerts', alert);
+  D.removeAlert = (id) => api.request('DELETE', `/me/alerts/${encodeURIComponent(id)}`);
   D.changePassword = async (currentPassword, newPassword) => {
     if (!live()) throw new NotConnectedError('Changing your password');
     await api.request('POST', '/me/password', { currentPassword, newPassword });
@@ -375,7 +393,10 @@
     changed(['convMeta']);
   };
   D.deleteConversation = (id) => { D.setConvMeta(id, { deleted: true, unread: 0 }); };
-  D.markNotifRead = (ids) => { S.notifRead = [...new Set([...S.notifRead, ...ids])]; persist(['notifRead']); BP.emit('change'); };
+  D.markNotifRead = (ids) => {
+    const server = ids.filter((id) => id.startsWith('srv:') && !S.notifRead.includes(id)).map((id) => Number(id.slice(4)));
+    if (live() && server.length) api.request('POST', '/me/notifications/read', { ids: server }).catch(() => {});
+    S.notifRead = [...new Set([...S.notifRead, ...ids])]; persist(['notifRead']); BP.emit('change'); };
   D.setLocation = (loc) => { S.location = { label: loc.label, short: loc.short || String(loc.label).split(',')[0], lat: loc.lat, lng: loc.lng }; persist(['location']); BP.emit('location'); BP.emit('change'); };
 
   D.saveProfile = async (patch) => {

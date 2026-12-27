@@ -28,11 +28,13 @@
     socket.onclose = () => { connected = false; socket = null; retry = setTimeout(connect, wait); wait = Math.min(wait * 2, MAX_WAIT_MS); };
   }
 
+  let ticks = 0;
   async function poll() {
     if (busy || document.hidden || !BP.isLive()) return;
     busy = true;
     try {
       await D.syncConversations();
+      if (ticks++ % 6 === 0) await D.syncNotifications(); // every 30 s
       if (watched && !connected) await D.syncMessages(watched);
     } catch { /* offline or signed out: the next tick tries again */ }
     finally { busy = false; }

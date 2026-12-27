@@ -19,6 +19,7 @@ from ..database import get_db
 from ..models import Conversation, ConversationMember, Membership, Pool, PoolAttachment
 from ..schemas import JoinIn
 from ..security import current_user
+from ..jobs.queue import enqueue
 from ..services.activity import record_event, record_moq_if_reached, write_audit
 from ..services.conversations import (
     get_or_create_organizer_direct,
@@ -139,6 +140,8 @@ def _create(db: Session, user, data, direct) -> dict:
         write_audit(db, "pool.created", actor_id=user.id, entity_type="pool", entity_id=pool.id)
         record_moq_if_reached(db, pool)
         _pool_event(db, pool, "pool_created", user.id)
+        enqueue(db, "match_alerts", {"pool_id": pool.id})
+        enqueue(db, "update_statuses", {"pool_id": pool.id})
         _commit_files(db, written, obsolete)
     db.refresh(pool)
     return pool_out(pool, db)
@@ -166,6 +169,7 @@ def _edit(db: Session, user, pool_id: int, data, direct) -> dict:
         write_audit(db, "pool.edited", actor_id=user.id, entity_type="pool", entity_id=pool.id)
         record_moq_if_reached(db, pool)
         _pool_event(db, pool, "pool_updated", user.id)
+        enqueue(db, "update_statuses", {"pool_id": pool.id})
         _commit_files(db, written, obsolete)
     db.refresh(pool)
     return pool_out(pool, db)
@@ -284,6 +288,7 @@ def join_pool(
                     quantity=data.quantity)
         record_moq_if_reached(db, pool)
         _pool_event(db, pool, "pool_updated", user.id)
+        enqueue(db, "update_statuses", {"pool_id": pool.id})
         db.commit()
     get_hub(request).broadcaster.wake()
     return pool_out(pool, db)

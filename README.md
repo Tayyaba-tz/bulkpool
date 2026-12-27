@@ -79,7 +79,7 @@ values from `backend/.env.example`. On the bucket (keep it private):
 - Allow CORS `PUT` from the frontend's address, with the `Content-Type` header.
 - Add a lifecycle rule that deletes objects under `staging/` after one day.
 
-Unfinished uploads are cleared when that user next uploads; a scheduled cleanup belongs to Background Tasks.
+Unfinished uploads are cleared by the daily cleanup job.
 
 ## Weekly backups
 
@@ -107,9 +107,31 @@ and reset links expire and work once.
 The open conversation uses `/ws/conversations/{id}`. Unread badges refresh every few seconds, which also
 covers for the socket if it drops. A proxy in front of the API must allow WebSockets.
 
+## Background tasks
+
+Jobs are kept in the `jobs` table (PostgreSQL: `FOR UPDATE SKIP LOCKED` and `LISTEN/NOTIFY`), so no
+Redis is needed. Failed jobs are retried up to 5 times.
+
+| Task | When |
+|---|---|
+| Pool status updates, MOQ reached and expired notices | hourly, and after a pool changes |
+| Deadline reminders (2 days or less left) | hourly, once per member |
+| Saved alert matching | when a pool is posted, plus an hourly sweep |
+| Email summaries (opt-in in Settings) | daily after 08:00 Pakistan time |
+| Cleanup of expired uploads, sessions, codes, old notifications and jobs | daily |
+
+Run them with any of these (combining is safe):
+
+- `BACKGROUND_WORKER=true` runs them inside the API.
+- `python -m app.worker` runs a separate worker (`--once` to run due jobs and exit).
+- The `scheduled-jobs.yml` workflow calls the deployed API. Set `CRON_SECRET` on the host, and the
+  repository secrets `API_URL` and `CRON_SECRET`. It runs only from the default branch, and GitHub
+  may delay scheduled runs.
+
+Emails need an email provider (see Sign-in and security) and go only to verified addresses.
+
 ## Not built yet
 
 - Permanent account deletion and data export (deleting only deactivates the account).
 - Live pool-progress updates on screen (chat is live; pool numbers refresh on reload).
-- Background jobs: reminders, status updates, email summaries, cleanup, saved alerts.
 - Platform: content moderation, a counters endpoint, account activation and completed-order events.
