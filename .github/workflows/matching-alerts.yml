@@ -1,0 +1,21 @@
+name: Matching alerts
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"   # every 30 minutes (GitHub runs schedules only on the default branch)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run-alerts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Match saved searches with new pools
+        env:
+          BACKEND_URL: ${{ secrets.BACKEND_URL }}
+          MATCHING_JOB_TOKEN: ${{ secrets.MATCHING_JOB_TOKEN }}
+        run: |
+          curl --fail --silent --show-error -X POST "$BACKEND_URL/matching/run-alerts" \
+            -H "X-Job-Token: $MATCHING_JOB_TOKEN"
