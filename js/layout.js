@@ -6,8 +6,8 @@
   BP.actions = BP.actions || {};
   BP.registerPage = (name, def) => { pages[name] = def; };
 
-  const ALIAS = { home: 'home', overview: 'home', messages: 'messages', orders: 'orders', order: 'order', participate: 'participate', map: 'map', about: 'about', profile: 'profile', post: 'post', login: 'login', signup: 'signup', register: 'signup', forgot: 'forgot', 'forgot-password': 'forgot', demo: 'demo', help: 'help', dispute: 'help', verify: 'verify', settings: 'settings' };
-  const CRUMB = { home: 'Overview', messages: 'Messages', orders: 'Current orders', order: 'Order info', participate: 'Participate', map: 'Demand map', about: 'About us', profile: 'My profile', post: 'Post a request', login: 'Log in', signup: 'Create account', forgot: 'Reset password', demo: 'Local demo', help: 'Get Help / Dispute', verify: 'Verification', settings: 'Settings', notfound: 'Page not found' };
+  const ALIAS = { home: 'home', overview: 'home', messages: 'messages', orders: 'orders', order: 'order', participate: 'participate', map: 'map', about: 'about', profile: 'profile', post: 'post', login: 'login', signup: 'signup', register: 'signup', forgot: 'forgot', 'forgot-password': 'forgot', 'reset-password': 'reset', demo: 'demo', help: 'help', dispute: 'help', verify: 'verify', settings: 'settings' };
+  const CRUMB = { home: 'Overview', messages: 'Messages', orders: 'Current orders', order: 'Order info', participate: 'Participate', map: 'Demand map', about: 'About us', profile: 'My profile', post: 'Post a request', login: 'Log in', signup: 'Create account', forgot: 'Reset password', reset: 'Choose a new password', demo: 'Local demo', help: 'Get Help / Dispute', verify: 'Verification', settings: 'Settings', notfound: 'Page not found' };
   /* Browsing is open to everyone. These screens save or reveal personal data, so they need an account (or the local demo). */
   const PROTECTED = ['participate', 'post', 'messages', 'orders', 'profile', 'verify', 'settings'];
   const AUTH_PAGES = ['login', 'signup', 'forgot'];
@@ -32,7 +32,7 @@
     const mode = D.mode();
     if (mode === 'guest' && PROTECTED.includes(route.name)) { location.replace(BP.loginHref(location.hash)); return; }
     if (mode === 'member' && AUTH_PAGES.includes(route.name)) { location.replace(BP.safeNext(route.params.get('next'))); return; }
-    const page = pages[route.name]; const auth = AUTH_PAGES.includes(route.name);
+    const page = pages[route.name]; const auth = AUTH_PAGES.includes(route.name) || route.name === 'reset'; // signed-in users may open a reset link too
     document.body.classList.toggle('auth-mode', auth); closeDrawer(true);
     if (current && current.page.destroy) { try { current.page.destroy(); } catch (e) { console.error(e); } }
     current = { page, route };
@@ -69,8 +69,8 @@
     const bar = $('#mode-banner');
     if (bar) {
       const authPage = document.body.classList.contains('auth-mode'); let html = '';
-      if (m === 'demo') html = `<span data-icon="info"></span><span><strong>Local demo.</strong> Sample data is saved only in this browser. Nothing is sent to a server.</span><span class="banner-actions"><a class="btn btn-small btn-outline" href="#login">Log in</a><button class="btn btn-small btn-outline" type="button" data-action="exit-demo">Exit demo</button></span>`;
-      else if (m === 'guest' && !BP.hasServer() && !U.read('bp:guestBannerHidden')) html = `<span data-icon="info"></span><span><strong>You are browsing sample pools.</strong> Log in or create an account to join a pool, post a request and keep your activity saved.</span><span class="banner-actions"><a class="btn btn-small btn-primary" href="#login">Log in</a><button class="icon-btn" type="button" data-action="hide-guest-banner" aria-label="Dismiss notice"><span data-icon="x"></span></button></span>`;
+      if (m === 'guest' && !BP.hasServer() && !U.read('bp:guestBannerHidden')) html = `<span data-icon="info"></span><span><strong>You are browsing sample pools.</strong> Log in or create an account to join a pool, post a request and keep your activity saved.</span><span class="banner-actions"><button class="icon-btn" type="button" data-action="hide-guest-banner" aria-label="Dismiss notice"><span data-icon="x"></span></button></span>`;
+      else if (m === 'demo') html = `<span data-icon="info"></span><span><strong>Demo mode.</strong> Wanna exit? <a class="banner-link" href="#login">Login</a></span>`;
       if (bar.dataset.html !== html) { bar.dataset.html = html; bar.innerHTML = html; bar.querySelectorAll('[data-icon]').forEach((n) => (n.innerHTML = U.icon(n.dataset.icon))); }
       bar.hidden = !html || authPage; bar.dataset.kind = m;
     }
@@ -140,8 +140,7 @@
     notifications: () => BP.openNotifications(),
     install: () => BP.install(),
     retry: () => BP.render({ keepScroll: true }),
-    'hide-guest-banner': () => { U.write('bp:guestBannerHidden', true); updateChrome(); },
-    'exit-demo': async () => { await D.logout(); ui.toast('You left the local demo.'); BP.go('#home'); }
+    'hide-guest-banner': () => { U.write('bp:guestBannerHidden', true); updateChrome(); }
   });
   document.addEventListener('click', (e) => {
     const t = e.target.closest('[data-action]'); if (!t) return;
@@ -153,7 +152,7 @@
   window.addEventListener('online', () => { setOnline(); ui.success('You are back online.'); }); window.addEventListener('offline', setOnline);
   BP.initChrome = () => {
     $$('[data-icon]').forEach((n) => (n.innerHTML = U.icon(n.dataset.icon)));
-    $$('#sidebar [data-nav], .mobile-nav [data-nav]').forEach((a) => { const label = (a.dataset.label || a.textContent.replace(/\d+\s*$/, '')).trim(); a.dataset.label = label; });
+    $$('#sidebar [data-nav], .mobile-nav [data-nav]').forEach((a) => { const label = (a.dataset.label || a.textContent.replace(/\d+\s*$/, '')).trim(); a.dataset.label = label; a.title = label; });
     if (U.read('bp:sidebarCollapsed')) document.body.classList.add('sidebar-collapsed');
     const cb = $('[data-action="collapse-sidebar"]'); if (cb) { const on = document.body.classList.contains('sidebar-collapsed'); cb.setAttribute('aria-pressed', on); cb.setAttribute('aria-label', on ? 'Expand sidebar' : 'Collapse sidebar'); }
     $$('[data-protected]').forEach((a) => { if (!a.querySelector('.nav-lock')) a.insertAdjacentHTML('beforeend', '<i class="nav-lock" data-guest-only aria-hidden="true"></i><span class="sr-only" data-guest-only> (log in required)</span>'); });

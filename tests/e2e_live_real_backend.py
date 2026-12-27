@@ -1,12 +1,13 @@
 """Browser test of the real frontend against the real API.
-Start both first: backend on :8000 (fresh database) and `python -m http.server 5500` in the project root."""
-import json, sys, time
+Start both first: backend on :8000 (fresh database, EMAIL_PROVIDER=local) and `python -m http.server 5500` in the project root."""
+import json, os, pathlib, re, sys, time
 from playwright.sync_api import sync_playwright
 
 BASE = 'http://localhost:5500/index.html'
 RUN = str(int(time.time()))
 NOMINATIM = json.dumps([{"display_name": "Gulberg, Lahore, Pakistan", "lat": "31.52", "lon": "74.35"}])
 bad, errors, server_errors = [], [], []
+OUTBOX = os.environ.get('LOCAL_OUTBOX_DIR', 'backend/.local_outbox')
 
 def ok(name, cond, extra=''):
     print(('PASS ' if cond else 'FAIL ') + name + ('' if cond else f' | {extra}'))
@@ -22,7 +23,7 @@ def route(r):
     return r.abort()
 
 def new_user(browser, name, email):
-    ctx = browser.new_context(viewport={'width': 1440, 'height': 900}, service_workers='block')
+    ctx = browser.new_context(viewport={'width': 1440, 'height': 900}, service_workers='block', timezone_id='Asia/Karachi')
     pg = ctx.new_page()
     pg.route('**/*', route)
     pg.on('pageerror', lambda e: errors.append(str(e)))
@@ -46,6 +47,10 @@ with sync_playwright() as p:
     pid = owner.url.split('id=')[1]
     ok('post a pool with a file', '4 units' in owner.inner_text('.stat-row'), owner.inner_text('.stat-row'))
     owner.reload(); owner.wait_for_selector('.order-main')
+    ok('owner sees the file', 'spec.txt' in owner.inner_text('.attach-block'))
+    with owner.expect_download() as dl:
+        owner.click('[data-download]')
+    ok('signed link downloads the file', open(dl.value.path(), 'rb').read() == b'spec' and dl.value.suggested_filename == 'spec.txt')
     owner.goto(BASE + f'#post?edit={pid}'); owner.wait_for_selector('.post-layout, .state-block')
     ok('owner is recognised and can edit', owner.locator('#post-form').count() == 1)
 
@@ -55,6 +60,7 @@ with sync_playwright() as p:
     buyer.wait_for_selector('.order-main')
     ok('second user joins, MOQ reached', '10 units' in buyer.inner_text('.stat-row'), buyer.inner_text('.stat-row'))
     buyer.reload(); buyer.wait_for_selector('.order-main')
+    ok('member can download but not remove', buyer.locator('[data-download]').count() == 1 and buyer.locator('[data-remove-attachment]').count() == 0)
     joined = buyer.evaluate("BP.state.memberships[0].joinedAt")
     ok('order has a real join date', isinstance(joined, (int, float)) and joined > 1e12, joined)
 
@@ -64,6 +70,44 @@ with sync_playwright() as p:
     owner.wait_for_timeout(1000)
     ok('message reaches the other user', 'Hello group' in owner.inner_text('#msg-shell'))
 
+    owner.goto(BASE + f'#order?id={pid}'); owner.wait_for_selector('[data-remove-attachment]')
+    owner.click('[data-remove-attachment]'); owner.get_by_role('button', name='Remove', exact=True).click()
+    owner.wait_for_selector('.attach-block', state='detached')
+    ok('owner removes the file and storage is freed', owner.evaluate("BP.data.storageUsage().then(u => u.used)") == 0)
+    # live chat: both sides stay on the page, nobody reloads
+    for pg in (owner, buyer):
+        pg.goto(BASE + f'#messages?chat=group%3A{pid}'); pg.wait_for_selector('#msg-input')
+        pg.wait_for_function('BP.live.connected()')
+    owner.fill('#msg-input', 'half-typed reply')
+    buyer.fill('#msg-input', 'Are you there?'); buyer.click('#send-btn')
+    owner.wait_for_selector('#chat-log >> text=Are you there?', timeout=3000)
+    ok('message appears without reload', True)
+    ok('typing is not lost when a message arrives', owner.input_value('#msg-input') == 'half-typed reply')
+    buyer.wait_for_timeout(800)
+    ok('sender sees it exactly once', buyer.inner_text('#chat-log').count('Are you there?') == 1)
+    shown = owner.evaluate("Date.now() - BP.sel.lastMessage(BP.live.active()).at")
+    ok('message time is right', abs(shown) < 60000, shown)
+    owner.goto(BASE + '#home'); owner.wait_for_selector('.dashboard-hero')
+    buyer.fill('#msg-input', 'Ping while you are away'); buyer.click('#send-btn')
+    owner.wait_for_function('BP.sel.unreadTotal() > 0', timeout=12000)
+    ok('unread badge updates on another page', True)
+    # fallback when sockets are unavailable
+    owner.evaluate('() => { window.WebSocket = class { close() {} }; }')
+    owner.goto(BASE + f'#messages?chat=group%3A{pid}'); owner.wait_for_selector('#msg-input')
+    buyer.fill('#msg-input', 'Sent without a socket'); buyer.click('#send-btn')
+    owner.wait_for_selector('#chat-log >> text=Sent without a socket', timeout=12000)
+    ok('polling delivers when the socket is down', True)
+    # change password from Settings
+    buyer.goto(BASE + '#settings'); buyer.wait_for_selector('#password-form')
+    buyer.fill('#pw-current', 'wrong-password'); buyer.fill('#pw-new', 'ChangedPass789!'); buyer.fill('#pw-again', 'ChangedPass789!')
+    buyer.click('#password-form [type=submit]'); buyer.wait_for_selector('#pw-msg >> text=incorrect')
+    ok('wrong current password is refused', True)
+    buyer.fill('#pw-current', 'StrongPass123!'); buyer.click('#password-form [type=submit]')
+    buyer.wait_for_selector('#pw-msg >> text=was changed')
+    ok('password changed and still signed in', buyer.evaluate('BP.data.mode()') == 'member')
+    status = buyer.evaluate(f"BP.api.request('POST','/auth/login',{{email:'buyer{RUN}@example.com',password:'ChangedPass789!'}},{{noAuthRedirect:true}}).then(r => !!r.token)")
+    ok('new password works', status)
+    buyer.evaluate("BP.data.changePassword('ChangedPass789!','StrongPass123!')")
     saved = buyer.evaluate("BP.data.saveProfile({location: 'Lahore', bio: 'Student'}).then(p => p.location)")
     ok('profile saves', saved == 'Lahore', saved)
     buyer.evaluate("BP.data.saveSettings({milestones:false,buyerMessages:true,sellerMessages:true,publicPosts:true})")
@@ -71,6 +115,23 @@ with sync_playwright() as p:
     ok('settings persist', buyer.evaluate("BP.state.settings.milestones") is False)
     status = buyer.evaluate(f"BP.data.submitDispute({{poolId:'{pid}',type:'Other problem',description:'This is a long enough test report.'}}).then(t => t.status)")
     ok('dispute submits', status == 'Submitted', status)
+    # password reset through the emailed link (local development outbox)
+    mail = f'buyer{RUN}@example.com'
+    reset = b.new_context(service_workers='block').new_page(); reset.route('**/*', route)
+    reset.goto(BASE + '#forgot'); reset.fill('#a-email', mail); reset.click('#auth-form [type=submit]'); reset.wait_for_timeout(1500)
+    sent = [p.read_text() for p in pathlib.Path(OUTBOX).rglob('*') if p.is_file()]
+    token = next((m.group(1) for text in sent if mail in text for m in [re.search(r'#reset-password\?token=([\w\-%]+)', text)] if m), None)
+    ok('reset email written to the outbox', token)
+    reset.goto(BASE + f'#reset-password?token={token}'); reset.wait_for_selector('#a-again')
+    reset.fill('#a-pass', 'BrandNewPass456!'); reset.fill('#a-again', 'BrandNewPass456!'); reset.click('#auth-form [type=submit]')
+    reset.wait_for_url('**#login')
+    reset.fill('#a-email', mail); reset.fill('#a-pass', 'BrandNewPass456!'); reset.click('#auth-form [type=submit]')
+    reset.wait_for_url('**#home'); reset.wait_for_selector('.dashboard-hero')
+    ok('log in with the new password', reset.evaluate("BP.data.mode()") == 'member')
+    buyer.reload(); buyer.wait_for_function("window.BP && BP.state.ready")
+    ok('old session is signed out after the reset', buyer.evaluate("BP.data.mode()") == 'guest')
+    buyer.goto(BASE + '#login'); buyer.fill('#a-email', mail); buyer.fill('#a-pass', 'BrandNewPass456!'); buyer.click('#auth-form [type=submit]')
+    buyer.wait_for_url('**#home'); buyer.wait_for_selector('.dashboard-hero')
     buyer.evaluate("BP.data.logout()"); buyer.wait_for_function("BP.data.mode() === 'guest'")
     ok('logout returns to guest, pools still public', buyer.evaluate("BP.state.pools.length") >= 1)
     ok('no page errors', not errors, errors)

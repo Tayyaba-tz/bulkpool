@@ -1,4 +1,3 @@
-
 :root {
     --ink: #172121;
     --ink-2: #202b2c;
@@ -123,13 +122,13 @@ button {
     display: block;
     font-size: 11.5px;
     letter-spacing: 1.65px;
-    color: ##5b6863;
+    color: #5b6863;
     margin-top: 6px;
     font-weight: 600
 }
 
 .workspace-label {
-    color: ##5b6863;
+    color: #5b6863;
     font-size: 12px;
     font-weight: 700;
     letter-spacing: 1.3px;
@@ -186,7 +185,7 @@ button {
     height: 17px;
     display: grid;
     place-items: center;
-    color: ##5b6863
+    color: #5b6863
 }
 
 .primary-nav a.active .nav-icon {
@@ -337,12 +336,12 @@ button {
 
 .mini-id small {
     font-size: 12px;
-    color: ##5b6863
+    color: #5b6863
 }
 
 .more-icon {
     margin-left: auto;
-    color: ##5b6863
+    color: #5b6863
 }
 
 .main-column {
@@ -367,7 +366,7 @@ button {
     display: flex;
     align-items: center;
     gap: 10px;
-    color: ##5b6863;
+    color: #5b6863;
     font-size: 13px
 }
 
@@ -416,7 +415,7 @@ button {
 }
 
 .chevron {
-    color: ##5b6863
+    color: #5b6863
 }
 
 .tool-divider {
@@ -463,7 +462,7 @@ button {
 .top-user svg {
     width: 13px;
     height: 13px;
-    color: ##5b6863
+    color: #5b6863
 }
 
 .view {
@@ -541,7 +540,7 @@ button {
 }
 
 .subhead {
-    color: ##5b6863;
+    color: #5b6863;
     font-size: 13px;
     margin: 7px 0 0
 }
@@ -646,7 +645,7 @@ button {
 
 .section-heading p {
     font-size: 12.5px;
-    color: ##5b6863;
+    color: #5b6863;
     margin: 4px 0 0
 }
 
@@ -664,7 +663,7 @@ button {
 }
 
 .muted {
-    color: ##5b6863
+    color: #5b6863
 }
 
 .tiny {
@@ -744,7 +743,7 @@ button {
     background: #fff;
     border: 1px solid #e4e8e2;
     border-radius: 7px;
-    color: ##5b6863
+    color: #5b6863
 }
 
 .search-box input {
@@ -780,7 +779,7 @@ button {
 .segmented button {
     border: 0;
     background: transparent;
-    color: ##5b6863;
+    color: #5b6863;
     padding: 6px 10px;
     border-radius: 5px;
     font-size: 12px;
@@ -991,7 +990,7 @@ button {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    color: ##5b6863;
+    color: #5b6863;
     font-size: 12px
 }
 
@@ -1026,7 +1025,7 @@ button {
     gap: 5px;
     align-items: center;
     margin-top: 6px;
-    color: ##5b6863;
+    color: #5b6863;
     font-size: 11.5px
 }
 
@@ -1052,7 +1051,7 @@ button {
 .filter-chip {
     border: 1px solid #e6e9e4;
     background: #fff;
-    color: ##5b6863;
+    color: #5b6863;
     border-radius: 6px;
     padding: 6px 9px;
     font-size: 12px;
@@ -1218,7 +1217,7 @@ button {
 
 .pool-meta {
     font-size: 12px;
-    color: ##5b6863;
+    color: #5b6863;
     margin-top: 4px;
     display: flex;
     gap: 10px;
@@ -1250,7 +1249,7 @@ button {
     justify-content: space-between;
     gap: 4px;
     font-size: 11.5px;
-    color: ##5b6863
+    color: #5b6863
 }
 
 .progress-label strong {
@@ -1277,7 +1276,7 @@ button {
 
 .progress-foot {
     font-size: 11.5px;
-    color: ##5b6863
+    color: #5b6863
 }
 
 .side-column {
@@ -1300,7 +1299,7 @@ button {
 
 .impact-title span {
     font-size: 11.5px;
-    color: ##5b6863;
+    color: #5b6863;
     font-weight: 400
 }
 
@@ -1319,7 +1318,7 @@ button {
 .impact-main p {
     margin: 3px 0 0;
     font-size: 12px;
-    color: ##5b6863
+    color: #5b6863
 }
 
 .impact-stats {
@@ -1336,7 +1335,7 @@ button {
 
 .impact-stat span {
     font-size: 11.5px;
-    color: ##5b6863;
+    color: #5b6863;
     display: block
 }
 
@@ -1401,7 +1400,7 @@ button {
 
 .order-mini small {
     font-size: 11.5px;
-    color: ##5b6863;
+    color: #5b6863;
     display: block;
     margin-top: 3px
 }
@@ -1533,7 +1532,7 @@ button {
 
 .order-stat small {
     font-size: 11.5px;
-    color: ##5b6863
+    color: #5b6863
 }
 
 .orders-toolbar {
@@ -1556,7 +1555,7 @@ button {
 
 .orders-table th {
     text-align: left;
-    color: ##5b6863;
+    color: #5b6863;
     font-size: 11.5px;
     text-transform: uppercase;
     letter-spacing: .65px;
@@ -1594,7 +1593,7 @@ button {
 
 .order-product small {
     font-size: 11.5px;
-    color: ##5b6863;
+    color: #5b6863;
     display: block;
     margin-top: 2px
 }
@@ -1638,7 +1637,7 @@ button {
 .detail-hero p {
     margin: 0;
     font-size: 12px;
-    color: ##5b6863
+    color: #5b6863
 }
 
 .detail-stats {
@@ -1656,7 +1655,7 @@ button {
 
 .detail-stat span {
     font-size: 11.5px;
-    color: ##5b6863;
+    color: #5b6863;
     display: block
 }
 
@@ -1731,7 +1730,7 @@ button {
 
 .timeline-copy small {
     font-size: 11.5px;
-    color: ##5b6863;
+    color: #5b6863;
     display: block;
     margin-top: 3px
 }
@@ -1761,7 +1760,7 @@ button {
 
 .member-row small {
     font-size: 11.5px;
-    color: ##5b6863;
+    color: #5b6863;
     display: block;
     margin-top: 2px
 }
@@ -1851,7 +1850,7 @@ button {
 
 .map-label {
     position: absolute;
-    color: ##5b6863;
+    color: #5b6863;
     font-size: 11.5px;
     font-weight: 500
 }
@@ -2034,7 +2033,7 @@ button {
 
 .map-result-copy small {
     font-size: 11.5px;
-    color: ##5b6863;
+    color: #5b6863;
     display: block;
     margin-top: 3px
 }
@@ -2113,7 +2112,7 @@ button {
 }
 
 .convo-copy small {
-    color: ##5b6863;
+    color: #5b6863;
     display: block;
     font-size: 11.5px;
     white-space: nowrap;
@@ -2163,7 +2162,7 @@ button {
 
 .chat-person small {
     font-size: 11.5px;
-    color: ##5b6863
+    color: #5b6863
 }
 
 .chat-context {
@@ -2270,7 +2269,7 @@ button {
 }
 
 .chat-compose .icon-button {
-    color: ##5b6863
+    color: #5b6863
 }
 
 /* Profile/about/help/auth/post */
@@ -2299,7 +2298,7 @@ button {
 
 .profile-card>p {
     font-size: 12px;
-    color: ##5b6863;
+    color: #5b6863;
     margin: 5px 0 13px
 }
 
@@ -2337,7 +2336,7 @@ button {
 
 .profile-mini-stats small {
     font-size: 11.5px;
-    color: ##5b6863
+    color: #5b6863
 }
 
 .profile-right {
@@ -2363,7 +2362,7 @@ button {
 .field label,
 .profile-field label {
     font-size: 11.5px;
-    color: ##5b6863;
+    color: #5b6863;
     display: grid;
     gap: 5px
 }
@@ -2414,7 +2413,7 @@ button {
 
 .field-help {
     font-size: 11.5px;
-    color: ##5b6863;
+    color: #5b6863;
     margin-top: 4px
 }
 
@@ -2447,7 +2446,7 @@ button {
 
 .profile-order small {
     font-size: 11.5px;
-    color: ##5b6863
+    color: #5b6863
 }
 
 .profile-order .pill {
@@ -2542,7 +2541,7 @@ button {
 
 .step-card p {
     font-size: 12px;
-    color: ##5b6863;
+    color: #5b6863;
     line-height: 1.65;
     margin: 0
 }
@@ -2584,7 +2583,7 @@ button {
 
 .about-note p {
     font-size: 12px;
-    color: ##5b6863;
+    color: #5b6863;
     line-height: 1.65;
     margin: 0
 }
@@ -2635,7 +2634,7 @@ button {
 
 .faq-list details p {
     font-size: 12px;
-    color: ##5b6863;
+    color: #5b6863;
     line-height: 1.7;
     margin: 8px 0 0;
     max-width: 640px
@@ -2655,7 +2654,7 @@ button {
 
 .help-contact>p {
     font-size: 12px;
-    color: ##5b6863;
+    color: #5b6863;
     margin: 0;
     line-height: 1.65
 }
@@ -2694,7 +2693,7 @@ button {
 
 .contact-option small {
     font-size: 11.5px;
-    color: ##5b6863;
+    color: #5b6863;
     display: block;
     margin-top: 3px
 }
@@ -2793,7 +2792,7 @@ button {
 
 .auth-tabs a {
     padding: 0 0 9px;
-    color: ##5b6863;
+    color: #5b6863;
     font-size: 12.5px;
     font-weight: 600
 }
@@ -2811,7 +2810,7 @@ button {
 
 .auth-content>p {
     font-size: 12px;
-    color: ##5b6863;
+    color: #5b6863;
     margin: 5px 0 18px
 }
 
@@ -2837,13 +2836,13 @@ button {
 
 .otp-hint {
     font-size: 11.5px;
-    color: ##5b6863;
+    color: #5b6863;
     margin-top: 5px
 }
 
 .auth-bottom {
     font-size: 11.5px;
-    color: ##5b6863;
+    color: #5b6863;
     margin-top: 14px
 }
 
@@ -2875,7 +2874,7 @@ button {
 
 .verification-copy>p {
     font-size: 12px;
-    color: ##5b6863;
+    color: #5b6863;
     line-height: 1.7;
     margin: 0 0 18px
 }
@@ -2913,7 +2912,7 @@ button {
 
 .verify-step small {
     font-size: 11.5px;
-    color: ##5b6863;
+    color: #5b6863;
     display: block;
     margin-top: 2px
 }
@@ -3001,7 +3000,7 @@ button {
 
 .scan-note {
     font-size: 11.5px;
-    color: ##5b6863;
+    color: #5b6863;
     margin-top: 10px
 }
 
@@ -3048,7 +3047,7 @@ button {
 
 .upload-copy small {
     font-size: 11.5px;
-    color: ##5b6863;
+    color: #5b6863;
     display: block;
     margin-top: 3px
 }
@@ -3096,7 +3095,7 @@ button {
 
 .post-form-card>p {
     font-size: 12px;
-    color: ##5b6863;
+    color: #5b6863;
     margin: 0 0 15px
 }
 
@@ -3123,7 +3122,7 @@ button {
 
 .post-tip p {
     font-size: 11.5px;
-    color: ##5b6863;
+    color: #5b6863;
     line-height: 1.65;
     margin: 0
 }
@@ -3195,7 +3194,7 @@ button {
 
 .modal p {
     font-size: 12px;
-    color: ##5b6863;
+    color: #5b6863;
     line-height: 1.65
 }
 
@@ -3242,7 +3241,7 @@ button {
 
 .notification-item small {
     font-size: 11.5px;
-    color: ##5b6863;
+    color: #5b6863;
     display: block;
     margin-top: 3px
 }
@@ -3274,7 +3273,7 @@ button {
 .empty-state {
     padding: 26px;
     text-align: center;
-    color: ##5b6863;
+    color: #5b6863;
     font-size: 12.5px
 }
 
@@ -3562,7 +3561,7 @@ button {
         align-items: center;
         justify-content: center;
         gap: 3px;
-        color: ##5b6863
+        color: #5b6863
     }
 
     .mobile-nav a span {
@@ -4458,7 +4457,7 @@ svg {
 .seller-line {
     display: block;
     margin-top: 6px;
-    color: ##5b6863;
+    color: #5b6863;
     font-size: 11.5px
 }
 
@@ -4482,7 +4481,7 @@ svg {
 
 .message-filter-bar>span {
     margin-right: 4px;
-    color: ##5b6863;
+    color: #5b6863;
     font-size: 12px;
     font-weight: 600
 }
@@ -4495,7 +4494,7 @@ svg {
 .convo-copy em {
     display: inline-block;
     margin-top: 4px;
-    color: ##5b6863;
+    color: #5b6863;
     font-size: 11.5px;
     font-style: normal;
     font-weight: 700;
@@ -4583,13 +4582,13 @@ svg {
 }
 
 .product-group small {
-    color: ##5b6863;
+    color: #5b6863;
     font-size: 11.5px
 }
 
 .group-arrow {
     margin-left: auto;
-    color: ##5b6863;
+    color: #5b6863;
     font-size: 13px
 }
 
@@ -4626,7 +4625,7 @@ svg {
 
 .participation-product p {
     margin: 0;
-    color: ##5b6863;
+    color: #5b6863;
     font-size: 12.5px
 }
 
@@ -4635,7 +4634,7 @@ svg {
     align-items: center;
     gap: 10px;
     margin-top: 7px;
-    color: ##5b6863;
+    color: #5b6863;
     font-size: 12px
 }
 
@@ -4891,7 +4890,7 @@ svg {
 
 .setting-row small {
     font-size: 12px;
-    color: ##5b6863
+    color: #5b6863
 }
 
 .setting-row input {

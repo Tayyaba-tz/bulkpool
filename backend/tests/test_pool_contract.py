@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -121,7 +122,7 @@ def test_multipart_edit_updates_fields_and_replaces_attachments(client: TestClie
     old_att = created["attachments"][0]
     with SessionLocal() as db:
         old_row = db.get(PoolAttachment, old_att["id"])
-        old_storage_path = settings.upload_dir / created["id"] / old_row.storage_name
+        old_storage_path = settings.upload_dir / old_row.storage_name
     assert old_storage_path.is_file()
 
     edited = client.patch(
@@ -223,8 +224,8 @@ def test_safe_file_handling(client: TestClient, auth_headers):
     assert ".." not in pool["attachments"][0]["name"]
     with SessionLocal() as db:
         row = db.query(PoolAttachment).filter_by(pool_id=int(pool["id"])).one()
-        assert "/" not in row.storage_name and "\\" not in row.storage_name
-        assert (settings.upload_dir / pool["id"] / row.storage_name).read_bytes() == b"safe content"
+        assert re.fullmatch(r"files/[0-9a-f]{32}\.txt", row.storage_name)
+        assert (settings.upload_dir / row.storage_name).read_bytes() == b"safe content"
 
 
 def test_join_leave_consent_and_orders_preserved(client: TestClient, auth_headers):

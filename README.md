@@ -57,7 +57,29 @@ The backend needs its own Python or Docker host (`backend/Dockerfile`). After de
 2. Set `CORS_ORIGINS` on the backend to the frontend's URL.
 3. Set `SECRET_KEY` and `DATABASE_URL` on the host.
 
-Uploaded files are stored on the server's disk and are lost on hosts without persistent storage.
+By default uploaded files are on the server's disk and are lost on hosts without persistent storage.
+Use object storage in production (see File uploads).
+
+## File uploads
+
+1. `POST /uploads` `{filename, size}` checks the type, size and the user's quota, and returns a signed link.
+2. The browser sends the file to that link with `PUT`.
+3. `POST /uploads/{id}/complete` checks the real content. Large photos are resized and EXIF data is removed.
+4. The pool is saved with `uploadIds`. Members download through `GET /pools/{id}/attachments/{id}/link`.
+
+The older multipart `files` field still works and follows the same checks.
+
+Each user gets `USER_STORAGE_LIMIT_MB` (200). To change one user's limit:
+
+    UPDATE users SET storage_limit_mb = 500 WHERE email = 'someone@example.com';
+
+For S3, Cloudflare R2 or Supabase Storage, set the `S3_*`, AWS key and `STORAGE_BACKEND=s3`
+values from `backend/.env.example`. On the bucket (keep it private):
+
+- Allow CORS `PUT` from the frontend's address, with the `Content-Type` header.
+- Add a lifecycle rule that deletes objects under `staging/` after one day.
+
+Unfinished uploads are cleared when that user next uploads; a scheduled cleanup belongs to Background Tasks.
 
 ## Weekly backups
 
@@ -67,12 +89,27 @@ The schedule runs only from the default branch. The backup covers the database, 
     gpg --output backup.dump --decrypt backup.dump.gpg
     pg_restore --no-owner --dbname "$TARGET_DATABASE_URL" backup.dump   # pg_restore 18+
 
+## Sign-in and security
+
+Passwords use Argon2id. Sessions can be revoked, logins are rate limited, and one-time codes
+and reset links expire and work once.
+
+- Email codes and password reset need `EMAIL_PROVIDER=resend` (with `RESEND_API_KEY`, `EMAIL_FROM`).
+  For local testing set `EMAIL_PROVIDER=local`: messages are written to `backend/.local_outbox/`
+  and nothing is sent. With `none` (the default) these features report that email is not set up.
+- Set `FRONTEND_URL` to the frontend's address; reset links point there.
+- Phone verification needs `SMS_PROVIDER=twilio` and the `TWILIO_*` values.
+- In production set `APP_ENV=production`, and `TRUST_PROXY_HEADERS=true` only behind a proxy you trust.
+- After upgrading an existing database, everyone has to log in again.
+
+## Live chat
+
+The open conversation uses `/ws/conversations/{id}`. Unread badges refresh every few seconds, which also
+covers for the socket if it drops. A proxy in front of the API must allow WebSockets.
+
 ## Not built yet
 
-- Email and phone one-time codes and password reset (the API answers 501).
 - Permanent account deletion and data export (deleting only deactivates the account).
-- Login rate limits.
-- File uploads: signed URLs, object storage and per-user storage limits.
+- Live pool-progress updates on screen (chat is live; pool numbers refresh on reload).
 - Background jobs: reminders, status updates, email summaries, cleanup, saved alerts.
 - Platform: content moderation, a counters endpoint, account activation and completed-order events.
-- Live chat updates in the frontend (messages load when a chat is opened).

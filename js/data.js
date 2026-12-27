@@ -135,10 +135,11 @@
     const [me, pools, orders, convs] = await Promise.all([api.request('GET', '/me'), api.request('GET', '/pools'), api.request('GET', '/orders'), api.request('GET', '/conversations')]);
     S.profile = { ...defaultProfile(), ...me, id: String(me.id), avatar: me.avatar || '' }; S.settings = { ...defaultSettings(), ...(me.settings || {}) };
     S.pools = (pools.items || pools).map(normalizePool); S.memberships = (orders.items || orders).map((o) => ({ poolId: o.poolId, qty: o.quantity ?? o.qty, ref: o.ref, note: o.note || '', joinedAt: typeof o.joinedAt === 'number' ? o.joinedAt : o.joinedAt ? Date.parse(o.joinedAt) : NOW() }));
-    S.conversations = (convs.items || convs).map((c) => ({ id: String(c.id), name: c.name, sub: c.subtitle || '', initials: c.initials || U.initials(c.name), role: c.role || 'buyer', poolId: c.poolId, kind: c.kind || 'direct' }));
+    S.conversations = (convs.items || convs).map(toConversation);
     S.convMeta = {}; (convs.items || convs).forEach((c) => { S.convMeta[String(c.id)] = { unread: c.unread || 0, muted: !!c.muted, archived: !!c.archived }; });
     BP.emit('change');
   };
+  function toConversation(c) { return { id: String(c.id), name: c.name, sub: c.subtitle || '', initials: c.initials || U.initials(c.name), role: c.role || 'buyer', poolId: c.poolId, kind: c.kind || 'direct', preview: c.lastMessage || '' }; }
   function normalizePool(p) { return { members: 0, participants: [], log: [], tiers: [], art: ART[p.cat] || 'art-paper', symbol: (p.name || '').slice(0, 3).toUpperCase(), ...p, qty: p.qty ?? p.demand ?? 0, goal: p.goal ?? p.moq ?? 0 }; }
 
   /* ---------- selectors ---------- */
@@ -260,12 +261,35 @@
     p.qty = Math.max(0, p.qty - m.qty); p.members = Math.max(0, (p.members || 1) - 1); logEvent(p, 'Demand updated', 'A member left the pool');
     S.memberships = S.memberships.filter((x) => x.poolId !== poolId); changed();
   };
+  /* Files go straight to storage through short-lived signed links, then the pool refers to them by id. */
+  async function uploadFiles(files, ids) {
+    for (const f of files) {
+      const t = await api.request('POST', '/uploads', { filename: f.name, size: f.size });
+      ids.push(t.id);
+      let res;
+      try { res = await fetch(t.uploadUrl, { method: t.method, headers: t.headers, body: f }); }
+      catch { throw validationError(`${f.name}: the upload failed. Check your connection and try again.`); }
+      if (!res.ok) throw validationError(`${f.name}: the upload was refused. Try again.`);
+      await api.request('POST', `/uploads/${t.id}/complete`);
+    }
+  }
+  D.storageUsage = () => (live() ? api.request('GET', '/me/storage') : Promise.resolve(null));
+  D.attachmentLink = (poolId, id) => api.request('GET', `/pools/${encodeURIComponent(poolId)}/attachments/${encodeURIComponent(id)}/link`);
+  D.removeAttachment = async (poolId, id) => { await api.request('DELETE', `/pools/${encodeURIComponent(poolId)}/attachments/${encodeURIComponent(id)}`); await D.refresh(); };
   D.savePool = async function (payload, editId) {
     if (S.mode === 'guest') throw authRequired('post a request');
     const base = { name: payload.name.trim(), description: payload.description.trim(), subtitle: payload.description.trim().split(/(?<=[.!?])\s/)[0].slice(0, 90), link: payload.link || '', cat: payload.cat, qty: payload.qty, moqRange: payload.moqRange, goal: payload.goal, tiers: payload.tiers, locationLabel: payload.locationLabel, city: payload.city || payload.locationLabel.split(',')[0].trim(), lat: payload.lat, lng: payload.lng, deadlineDate: payload.deadlineDate, tracking: payload.tracking };
     if (live()) {
-      const fd = new FormData(); fd.append('data', JSON.stringify(base)); (payload.files || []).forEach((f) => fd.append('files', f, f.name));
-      const res = await api.request(editId ? 'PATCH' : 'POST', editId ? `/pools/${encodeURIComponent(editId)}` : '/pools', fd); await D.refresh(); return sel.pool(res && res.id) || null;
+      const uploadIds = []; let res;
+      try {
+        await uploadFiles(payload.files || [], uploadIds);
+        const fd = new FormData(); fd.append('data', JSON.stringify({ ...base, uploadIds }));
+        res = await api.request(editId ? 'PATCH' : 'POST', editId ? `/pools/${encodeURIComponent(editId)}` : '/pools', fd);
+      } catch (e) {
+        await Promise.allSettled(uploadIds.map((id) => api.request('DELETE', `/uploads/${id}`)));
+        throw e;
+      }
+      await D.refresh(); return sel.pool(res && res.id) || null;
     }
     const attachments = (payload.files || []).map((f) => ({ name: f.name, size: f.size, type: f.type }));
     if (editId) {
@@ -280,10 +304,54 @@
     return c.id;
   };
   D.organizerConversation = (p) => D.ensureConversation({ id: `org:${p.id}`, name: p.owner, sub: `Organizer · ${p.name}`, initials: U.initials(p.owner), role: 'seller', poolId: p.id, kind: 'direct' });
+  const apiTime = (v) => Date.parse(/(Z|[+-]\d\d:?\d\d)$/.test(v || '') ? v : `${v}Z`) || NOW();
+  const fromApi = (m) => ({ id: String(m.id), text: m.text, mine: !!m.mine, at: apiTime(m.createdAt || m.at), state: 'sent' });
+  const chatChanged = (id) => { BP.emit('chat', id); BP.emit('change'); };
+  D.receiveMessage = (convId, data) => {
+    const list = (S.chats[convId] = S.chats[convId] || []), m = fromApi(data);
+    if (list.some((x) => x.id === m.id)) return;
+    const pending = m.mine && list.find((x) => x.state === 'sending' && x.text === m.text);
+    if (pending) Object.assign(pending, m); else list.push(m);
+    chatChanged(convId);
+  };
+  D.syncMessages = async (id) => {
+    if (!live()) return;
+    const res = await api.request('GET', `/conversations/${encodeURIComponent(id)}/messages`);
+    const before = S.chats[id] || [], server = (res.items || res).map(fromApi);
+    // Keep messages still on their way or failed: the server does not have them.
+    const next = server.concat(before.filter((m) => m.state !== 'sent' && !server.some((x) => x.id === m.id)));
+    const sig = (l) => l.map((m) => `${m.id}:${m.state}`).join();
+    const same = before.__loaded && sig(before) === sig(next);
+    next.__loaded = true; S.chats[id] = next;
+    if (!same) chatChanged(id);
+  };
+  D.syncConversations = async () => {
+    if (!live()) return;
+    const res = await api.request('GET', '/conversations');
+    if (!live()) return;
+    const items = res.items || res, before = JSON.stringify([S.conversations, S.convMeta]), stale = [];
+    const open = BP.live && BP.live.active();
+    const list = items.map((c) => {
+      const id = String(c.id), meta = S.convMeta[id] || {}, unread = c.unread || 0;
+      S.convMeta[id] = { ...meta, unread, deleted: meta.deleted && !unread };
+      const chat = S.chats[id], last = chat && chat.__loaded && chat.filter((m) => m.state === 'sent').pop();
+      if (chat && chat.__loaded && (c.lastMessage || '') !== ((last && last.text) || '')) stale.push(id);
+      return toConversation(c);
+    });
+    // Chats opened here that the server has not created yet stay in the list.
+    S.conversations = list.concat(S.conversations.filter((c) => !list.some((x) => x.id === c.id)));
+    if (open && sel.unread(open)) await D.setConvMeta(open, { unread: 0 });
+    if (before !== JSON.stringify([S.conversations, S.convMeta])) BP.emit('change');
+    for (const id of stale) await D.syncMessages(id);
+  };
+  D.changePassword = async (currentPassword, newPassword) => {
+    if (!live()) throw new NotConnectedError('Changing your password');
+    await api.request('POST', '/me/password', { currentPassword, newPassword });
+  };
   D.loadMessages = async (id) => {
     if (!live() || (S.chats[id] && S.chats[id].__loaded)) return;
     const res = await api.request('GET', `/conversations/${encodeURIComponent(id)}/messages`);
-    S.chats[id] = (res.items || res).map((m) => ({ id: String(m.id), text: m.text, mine: !!m.mine, at: Date.parse(m.createdAt || m.at) || NOW(), state: 'sent' })); S.chats[id].__loaded = true; BP.emit('change');
+    S.chats[id] = (res.items || res).map(fromApi); S.chats[id].__loaded = true; BP.emit('change');
   };
   D.sendMessage = async (convId, text) => {
     if (S.mode === 'guest') throw authRequired('send messages');
@@ -291,7 +359,7 @@
     const msg = { id: U.uid('m'), text: t, mine: true, at: NOW(), state: live() ? 'sending' : 'local' };
     S.chats[convId] = S.chats[convId] || []; S.chats[convId].push(msg); BP.emit('change');
     if (live()) {
-      try { const res = await api.request('POST', `/conversations/${encodeURIComponent(convId)}/messages`, { text: t }); msg.state = 'sent'; if (res && res.id) msg.id = String(res.id); }
+      try { const res = await api.request('POST', `/conversations/${encodeURIComponent(convId)}/messages`, { text: t }); msg.state = 'sent'; if (res && res.id) { msg.id = String(res.id); const loaded = S.chats[convId].__loaded; S.chats[convId] = S.chats[convId].filter((x) => x === msg || x.id !== msg.id); S.chats[convId].__loaded = loaded; } }
       catch (e) { msg.state = 'failed'; BP.emit('change'); throw e; }
     }
     changed(['chats']); return msg;
@@ -339,6 +407,12 @@
   D.requestOtp = async (email) => { if (!server()) throw new NotConnectedError('Sending a one-time code'); return api.request('POST', '/auth/otp/request', { email }, { noAuthRedirect: true }); };
   D.verifyOtp = async (email, code) => { if (!server()) throw new NotConnectedError('Checking a one-time code'); await setSession(await api.request('POST', '/auth/otp/verify', { email, code }, { noAuthRedirect: true })); };
   D.requestReset = async (email) => { if (!server()) throw new NotConnectedError('Password reset'); return api.request('POST', '/auth/password/reset', { email }, { noAuthRedirect: true }); };
+  /* The server revokes every session on success, so a signed-in browser is signed out too. */
+  D.confirmReset = async (token, newPassword) => {
+    if (!server()) throw new NotConnectedError('Password reset');
+    await api.request('POST', '/auth/password/reset/confirm', { token, newPassword }, { noAuthRedirect: true });
+    if (S.mode === 'member') await D.logout();
+  };
   /* The local demo: a self-contained sandbox with sample data. It never talks to the server. */
   D.startDemo = () => { S.session = { demo: true }; U.write(K('session'), S.session); syncMode(); loadDemo(); BP.emit('session'); BP.emit('change'); };
   const toGuest = async () => { S.session = null; U.remove(K('session')); syncMode(); await loadGuest(); BP.emit('session'); BP.emit('change'); };

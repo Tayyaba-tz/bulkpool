@@ -10,7 +10,6 @@ from pydantic import ValidationError
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from ..core.upload import remove_stored, validate_and_store
 from ..models import Membership, Pool, PoolAttachment, PoolTier
 from ..schemas import PoolDataIn
 
@@ -75,25 +74,6 @@ def sync_tiers(db: Session, pool: Pool, tiers: list) -> None:
         db.add(PoolTier(pool_id=pool.id, min_qty=tier.minQty, unit_price=tier.unitPrice))
 
 
-def replace_attachments(db: Session, pool: Pool, metadata: list[dict]) -> None:
-    existing = db.query(PoolAttachment).filter(PoolAttachment.pool_id == pool.id).all()
-    old_names = [row.storage_name for row in existing]
-    for row in existing:
-        db.delete(row)
-    db.flush()
-    remove_stored(pool.id, old_names)
-    for item in metadata:
-        db.add(
-            PoolAttachment(
-                pool_id=pool.id,
-                filename=item["filename"],
-                size=item["size"],
-                content_type=item["content_type"],
-                storage_name=item["storage_name"],
-            )
-        )
-
-
 def apply_pool_data(pool: Pool, data: PoolDataIn) -> None:
     pool.name = data.name
     pool.subtitle = data.subtitle
@@ -143,5 +123,8 @@ async def parse_pool_request(request: Request) -> tuple[PoolDataIn, list[UploadF
     raise HTTPException(415, "Expected multipart/form-data or application/json.")
 
 
-async def handle_pool_files(pool_id: int, files: list[UploadFile]) -> tuple[list[dict], str | None]:
-    return await validate_and_store(pool_id, files)
+async def read_files(files: list[UploadFile], max_bytes: int, max_files: int) -> list[tuple[str, bytes]]:
+    if len(files) > max_files:
+        raise HTTPException(400, f"You can attach up to {max_files} files.")
+    # One byte over the limit is enough for the size check to reject it.
+    return [(f.filename or "", await f.read(max_bytes + 1)) for f in files]

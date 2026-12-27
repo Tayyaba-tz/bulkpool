@@ -25,7 +25,7 @@
 
   function convRow(c) {
     const last = sel.lastMessage(c.id), un = sel.unread(c.id), m = meta(c.id);
-    return `<button type="button" class="conv-row ${c.id === MS.active ? 'active' : ''} ${un ? 'unread' : ''}" data-conv="${esc(c.id)}" ${c.id === MS.active ? 'aria-current="true"' : ''}>${ui.avatar(c.name, '', 'sm')}<span class="conv-main"><span class="conv-top"><strong>${esc(c.name)}</strong><time>${last ? esc(U.fmtTime(last.at)) : ''}</time></span><span class="conv-preview">${esc(last ? (last.mine ? 'You: ' : '') + last.text : 'No messages yet')}</span><span class="conv-tags"><em class="role-tag">${c.role === 'seller' ? 'Seller' : c.role === 'support' ? 'Support' : 'Buyer'}</em>${m.muted ? `<em class="role-tag quiet">Muted</em>` : ''}${m.archived ? `<em class="role-tag quiet">Archived</em>` : ''}</span></span>${un ? `<i class="unread-dot" role="img" aria-label="${un} unread"></i>` : ''}</button>`;
+    return `<button type="button" class="conv-row ${c.id === MS.active ? 'active' : ''} ${un ? 'unread' : ''}" data-conv="${esc(c.id)}" ${c.id === MS.active ? 'aria-current="true"' : ''}>${ui.avatar(c.name, '', 'sm')}<span class="conv-main"><span class="conv-top"><strong>${esc(c.name)}</strong><time>${last ? esc(U.fmtTime(last.at)) : ''}</time></span><span class="conv-preview">${esc(last ? (last.mine ? 'You: ' : '') + last.text : c.preview || 'No messages yet')}</span><span class="conv-tags"><em class="role-tag">${c.role === 'seller' ? 'Seller' : c.role === 'support' ? 'Support' : 'Buyer'}</em>${m.muted ? `<em class="role-tag quiet">Muted</em>` : ''}${m.archived ? `<em class="role-tag quiet">Archived</em>` : ''}</span></span>${un ? `<i class="unread-dot" role="img" aria-label="${un} unread"></i>` : ''}</button>`;
   }
   function paintLists() {
     if (!root || !$('#conv-list', root)) return;
@@ -36,24 +36,35 @@
     const n = S.conversations.filter((c) => c.kind !== 'group' && meta(c.id).archived && !meta(c.id).deleted).length, b = $('#toggle-archived', root);
     b.hidden = !n && !MS.archived; b.textContent = MS.archived ? 'Hide archived conversations' : `Show archived (${n})`;
   }
+  function bubbles(c) {
+    const msgs = sel.messages(c.id); let lastDay = '';
+    const body = msgs.map((m) => { const dl = dayLabel(m.at), head = dl !== lastDay ? `<div class="day-chip"><span>${esc(dl)}</span></div>` : ''; lastDay = dl;
+      const st = m.mine ? (m.state === 'local' ? '<span class="msg-state warn">Saved on this device, not delivered</span>' : m.state === 'sending' ? '<span class="msg-state">Sending…</span>' : m.state === 'failed' ? `<span class="msg-state bad">Not sent <button type="button" class="link-btn" data-retry="${esc(m.id)}">Retry</button></span>` : '') : '';
+      return `${head}<div class="bubble-row ${m.mine ? 'mine' : ''} ${m.system ? 'system' : ''}">${m.mine || m.system ? '' : ui.avatar(c.name, '', 'xs')}<div class="bubble"><p>${esc(m.text)}</p><time>${esc(new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}</time>${st}</div></div>`; }).join('');
+    return body || ui.emptyBlock({ icon: 'chat', title: 'No messages yet', text: 'Say hello to start the conversation.' });
+  }
+  /* New messages redraw the log only, so typing, focus and scroll position survive. */
+  function paintLog() {
+    const c = byId(MS.active), log = root && $('#chat-log', root); if (!c || !log) return;
+    const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 60, top = log.scrollTop;
+    log.innerHTML = bubbles(c); log.scrollTop = atEnd ? log.scrollHeight : top;
+  }
+  const watch = () => { if (BP.live) BP.live.watch(MS.active); };
   function paintChat(scroll = true) {
     if (!root || !$('#msg-chat', root)) return;
     const c = byId(MS.active), box = $('#msg-chat', root);
     if (!c) { box.innerHTML = ui.emptyBlock({ icon: 'chat', title: 'No conversation selected', text: 'Pick a conversation from the list or start a new one.', actions: '<button class="btn btn-primary btn-small" type="button" data-new>New message</button>' }); return; }
-    const p = c.poolId && sel.pool(c.poolId), msgs = sel.messages(c.id); let lastDay = '';
-    const body = msgs.map((m) => { const dl = dayLabel(m.at), head = dl !== lastDay ? `<div class="day-chip"><span>${esc(dl)}</span></div>` : ''; lastDay = dl;
-      const st = m.mine ? (m.state === 'local' ? '<span class="msg-state warn">Saved on this device, not delivered</span>' : m.state === 'sending' ? '<span class="msg-state">Sending…</span>' : m.state === 'failed' ? `<span class="msg-state bad">Not sent <button type="button" class="link-btn" data-retry="${esc(m.id)}">Retry</button></span>` : '') : '';
-      return `${head}<div class="bubble-row ${m.mine ? 'mine' : ''} ${m.system ? 'system' : ''}">${m.mine || m.system ? '' : ui.avatar(c.name, '', 'xs')}<div class="bubble"><p>${esc(m.text)}</p><time>${esc(new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}</time>${st}</div></div>`; }).join('');
+    const p = c.poolId && sel.pool(c.poolId), body = bubbles(c);
     box.innerHTML = `<header class="chat-head"><button class="icon-btn back-btn" type="button" id="chat-back" aria-label="Back to conversations">${icon('back')}</button>${ui.avatar(c.name, '', '')}<div><h2>${esc(c.name)}</h2><p>${esc(c.sub)}</p></div><button class="icon-btn" type="button" id="chat-options" aria-label="Conversation options" aria-haspopup="dialog">${icon('more')}</button></header>
 ${p ? `<div class="context-bar"><span>${c.kind === 'group' ? 'Product group' : 'Pool'}: <strong>${esc(p.name)}</strong></span><a href="#order?id=${encodeURIComponent(p.id)}">View pool ${icon('trend')}</a></div>` : ''}
-<div class="chat-log" id="chat-log" role="log" aria-live="polite" aria-label="Messages with ${esc(c.name)}" tabindex="0">${body || ui.emptyBlock({ icon: 'chat', title: 'No messages yet', text: 'Say hello to start the conversation.' })}</div>
+<div class="chat-log" id="chat-log" role="log" aria-live="polite" aria-label="Messages with ${esc(c.name)}" tabindex="0">${body}</div>
 <form class="composer" id="composer" novalidate><label class="sr-only" for="msg-input">Message ${esc(c.name)}</label><textarea id="msg-input" rows="1" maxlength="2000" placeholder="${c.kind === 'group' ? 'Message the group…' : `Message ${esc(c.name)}…`}">${esc(MS.drafts[c.id] || '')}</textarea><button class="btn btn-primary" type="submit" id="send-btn">${icon('send')} Send</button></form>${BP.isLive() ? '' : '<p class="composer-note">Sample data: messages are saved in this browser only and are not delivered to anyone.</p>'}`;
     if (scroll) { const l = $('#chat-log', root); l.scrollTop = l.scrollHeight; }
   }
   async function openConv(id) {
     MS.active = id; MS.open = true; $('#msg-shell', root).classList.add('has-chat');
     if (sel.unread(id)) await D.setConvMeta(id, { unread: 0 });
-    paintLists(); paintChat(); BP.updateChrome();
+    paintLists(); paintChat(); BP.updateChrome(); watch();
     if (BP.isLive()) { try { await D.loadMessages(id); if (MS.active === id) paintChat(); } catch (e) { ui.error(ui.friendlyError(e)); } }
     const hash = '#messages?chat=' + encodeURIComponent(id); if (location.hash !== hash) history.replaceState(null, '', hash);
   }
@@ -77,7 +88,7 @@ ${p ? `<div class="context-bar"><span>${c.kind === 'group' ? 'Product group' : '
   }
   function mount(v) {
     root = v;
-    paintLists(); paintChat(); if (MS.active && sel.unread(MS.active)) D.setConvMeta(MS.active, { unread: 0 }).then(() => { paintLists(); BP.updateChrome(); });
+    paintLists(); paintChat(); watch(); if (MS.active && sel.unread(MS.active)) D.setConvMeta(MS.active, { unread: 0 }).then(() => { paintLists(); BP.updateChrome(); });
     if (BP.isLive() && MS.active) D.loadMessages(MS.active).then(() => paintChat()).catch(() => {});
     const upd = U.debounce(paintLists, 120);
     v.oninput = (e) => { if (e.target.id === 'msg-search') { MS.q = e.target.value; upd(); } else if (e.target.id === 'msg-input') { MS.drafts[MS.active] = e.target.value; e.target.style.height = 'auto'; e.target.style.height = Math.min(e.target.scrollHeight, 140) + 'px'; } };
@@ -99,6 +110,10 @@ ${p ? `<div class="context-bar"><span>${c.kind === 'group' ? 'Product group' : '
       const r = t.closest('[data-retry]'); if (r) { try { await D.retryMessage(MS.active, r.dataset.retry); } catch (er) { ui.error(ui.friendlyError(er)); } paintChat(false); }
     };
   }
-  BP.registerPage('messages', { render, mount, destroy() { root = null; } });
+  BP.registerPage('messages', { render, mount, destroy() { root = null; if (BP.live) BP.live.stop(); } });
+  BP.on('chat', (id) => {
+    if (!root || !root.isConnected || id !== MS.active) return;
+    paintLog(); if (!document.hidden && sel.unread(id)) D.setConvMeta(id, { unread: 0 }).then(() => BP.updateChrome());
+  });
   BP.on('change', () => { if (root && root.isConnected && BP.parseRoute().name === 'messages') { paintLists(); } });
 })();

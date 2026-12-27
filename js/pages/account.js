@@ -89,6 +89,28 @@ ${BP.isLive() ? '' : ui.notice('info', '<strong>Verification needs the server.</
   BP.registerPage('verify', { render: verifyRender, mount: verifyMount, destroy() { stopCam(); if (BP.registerPage.__verifyCleanup) BP.registerPage.__verifyCleanup(); } });
 
   /* ================= Settings ================= */
+  function passwordCard() {
+    const field = (id, label, auto) => `<div class="field"><label for="${id}">${label} <abbr title="required">*</abbr></label><input id="${id}" type="password" autocomplete="${auto}" maxlength="128" required></div>`;
+    return `<form id="password-form" class="settings-form password-form" novalidate><section class="card setting-card"><h2>Password</h2><p class="form-sub">Changing it signs you out on your other devices.</p>${field('pw-current', 'Current password', 'current-password')}${field('pw-new', 'New password (at least 8 characters)', 'new-password')}${field('pw-again', 'Repeat the new password', 'new-password')}<div class="form-message" id="pw-msg"></div><button class="btn btn-primary" type="submit">Change password</button></section></form>`;
+  }
+  function passwordMount(v) {
+    const form = $('#password-form', v); if (!form) return;
+    const current = $('#pw-current', form), next = $('#pw-new', form), again = $('#pw-again', form), msg = $('#pw-msg', form);
+    form.addEventListener('input', (e) => ui.clearError(e.target));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); ui.clearErrors(form); ui.formMessage(msg, '', '');
+      if (!current.value) ui.setError(current, 'Enter your current password.');
+      else if (next.value.length < 8) ui.setError(next, 'Use at least 8 characters.');
+      else if (again.value !== next.value) ui.setError(again, 'The passwords do not match.');
+      else {
+        const btn = form.querySelector('[type=submit]'); ui.busy(btn, true, 'Saving…');
+        try { await D.changePassword(current.value, next.value); form.reset(); ui.formMessage(msg, 'success', 'Your password was changed.'); }
+        catch (er) { ui.formMessage(msg, 'error', ui.friendlyError(er)); }
+        ui.busy(btn, false); return;
+      }
+      ui.firstInvalid(form);
+    });
+  }
   function settingsRender() {
     const s = S.settings;
     return `${ui.pageHead('PREFERENCES', 'Settings', 'Choose how your workspace behaves.')}
@@ -96,9 +118,10 @@ ${BP.isLive() ? '' : ui.notice('info', '<strong>Verification needs the server.</
 <section class="card setting-card"><h2>Post visibility</h2><p class="form-sub">Manage how your requests are shown to the community.</p>${ui.switch('s-public', s.publicPosts, 'Show my posts in community pools', 'Your listing is labelled as your own and can be edited by you.')}${BP.isLive() ? '' : '<div class="notice notice-info inline"><span class="notice-icon">' + icon('info') + '</span><div>Sample data: settings are stored in this browser only.</div></div>'}</section>
 <section class="card setting-card" id="install-card" ${BP.canInstall() ? '' : 'hidden'}><h2>Install the app</h2><p class="form-sub">Add BulkPool to your home screen or desktop for quicker access.</p><button class="btn btn-outline" type="button" data-action="install">${icon('download')} Install BulkPool</button></section>
 ${BP.isLive() ? '' : `<section class="card setting-card"><h2>Sample data</h2><p class="form-sub">Reset pools, orders, messages and settings back to the original sample data.</p><button class="btn btn-danger-outline" type="button" id="reset-demo">Reset sample data</button></section>`}
-<div class="settings-actions"><span class="dirty-flag" id="dirty-flag" hidden>${icon('info')} Unsaved changes</span><button class="btn btn-primary" type="submit" id="save-settings" disabled>${icon('check')} Save settings</button></div></form>`;
+<div class="settings-actions"><span class="dirty-flag" id="dirty-flag" hidden>${icon('info')} Unsaved changes</span><button class="btn btn-primary" type="submit" id="save-settings" disabled>${icon('check')} Save settings</button></div></form>${BP.isLive() ? passwordCard() : ''}`;
   }
   function settingsMount(v) {
+    passwordMount(v);
     const form = $('#settings-form', v), save = $('#save-settings', v), flag = $('#dirty-flag', v);
     const read = () => ({ milestones: $('#s-milestones', v).checked, buyerMessages: $('#s-buyers', v).checked, sellerMessages: $('#s-sellers', v).checked, publicPosts: $('#s-public', v).checked });
     const base = JSON.stringify(read());
