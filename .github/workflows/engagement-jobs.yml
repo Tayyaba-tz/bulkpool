@@ -1,0 +1,32 @@
+name: Engagement jobs
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"   # alerts every 15 minutes
+    - cron: "0 3 * * *"      # email digest once a day (03:00 UTC = 08:00 Pakistan time)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run alerts (every 15 minutes)
+        if: github.event.schedule != '0 3 * * *'
+        env:
+          BACKEND_URL: ${{ secrets.BACKEND_URL }}
+          ENGAGEMENT_JOB_TOKEN: ${{ secrets.ENGAGEMENT_JOB_TOKEN }}
+        run: |
+          curl --fail --silent --show-error -X POST "$BACKEND_URL/engagement/run-alerts" \
+            -H "X-Job-Token: $ENGAGEMENT_JOB_TOKEN"
+
+      - name: Send email digest (daily)
+        if: github.event.schedule == '0 3 * * *' || github.event_name == 'workflow_dispatch'
+        env:
+          BACKEND_URL: ${{ secrets.BACKEND_URL }}
+          ENGAGEMENT_JOB_TOKEN: ${{ secrets.ENGAGEMENT_JOB_TOKEN }}
+        run: |
+          curl --fail --silent --show-error -X POST "$BACKEND_URL/engagement/run-digest" \
+            -H "X-Job-Token: $ENGAGEMENT_JOB_TOKEN"
