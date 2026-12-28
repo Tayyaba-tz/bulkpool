@@ -10,8 +10,7 @@ from sqlalchemy.orm import Session
 from .core.config import settings
 from .core.logs import setup_logging
 from .database import get_db
-from .routers import auth, profile, pools, quotes, messages, support, uploads, matching
-
+from .routers import auth, profile, pools, quotes, messages, support, uploads, matching, engagement, maps
 app=FastAPI(title="BulkPool API",version="0.2.0",
             description="BulkPool coordination API: accounts, pools, quotes and messaging.")
 setup_logging()
@@ -46,6 +45,8 @@ app.include_router(messages.router)
 app.include_router(support.router)
 app.include_router(uploads.router)
 app.include_router(matching.router)
+app.include_router(engagement.router)
+app.include_router(maps.router)
 
 
 @app.exception_handler(RequestValidationError)
