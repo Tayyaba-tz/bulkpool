@@ -4462,3 +4462,17 @@ body.sidebar-collapsed .sidebar .guest-card {
 @media (max-height:500px) and (max-width:1100px){
   .map-layout .map-canvas.live{height:max(300px,calc(100vh - 80px))}
 }
+
+/* ---------- server feature sections ---------- */
+.feature-stack{display:grid;gap:16px;margin-top:18px;min-width:0}
+.feature-card{min-width:0;display:grid;gap:10px}
+.feature-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.feature-row input,.feature-row select,.feature-grid input{min-height:40px;padding:8px 10px;border:1px solid #d5dbd8;border-radius:8px;font:inherit;max-width:100%}
+.feature-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;align-items:end;margin-top:10px}
+.feature-grid input{width:100%}
+.feature-scroll{overflow-x:auto}
+.feature-table{width:100%;border-collapse:collapse;font-size:14px}.feature-table th,.feature-table td{text-align:left;padding:8px;border-bottom:1px solid #e6eae8}
+.feature-table small,.feature-row p small,.feature-list small{display:block;opacity:.65}
+.feature-list{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.feature-list li{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center}
+.magic-btn{display:block;margin:8px 0}

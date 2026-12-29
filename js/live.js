@@ -33,6 +33,7 @@
     if (busy || document.hidden || !BP.isLive()) return;
     busy = true;
     try {
+      await D.refreshSession();
       await D.syncConversations();
       if (ticks++ % 6 === 0) await D.syncNotifications(); // every 30 s
       if (watched && !connected) await D.syncMessages(watched);

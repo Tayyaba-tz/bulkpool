@@ -14,11 +14,20 @@
     if (!res.ok) throw new Error('Address search failed. Try again in a moment.');
     return res.json();
   }
+  /* Signed in, lookups go through the server, which caches them, limits them and has a backup provider.
+     Returns undefined when the server can't answer, so the browser lookup takes over. */
+  async function viaServer(path) {
+    if (G.mode() === 'typeahead' || !(BP.isLive && BP.isLive())) return undefined;
+    try { return (await BP.api.request('GET', path)).result; } catch { return undefined; }
+  }
   G.search = async (q, signal) => {
     q = String(q || '').trim(); if (q.length < 3) return [];
     const key = G.mode() + ':' + q.toLowerCase(); if (cache.has(key)) return cache.get(key);
     let out;
-    if (G.mode() === 'typeahead') {
+    const found = await viaServer(`/map/geocode?q=${encodeURIComponent(q)}`);
+    if (found !== undefined) {
+      out = found ? [{ label: found.label, lat: found.lat, lng: found.lng, short: String(found.label).split(',')[0] }] : [];
+    } else if (G.mode() === 'typeahead') {
       const j = await getJson(`https://api.geoapify.com/v1/geocode/autocomplete?text=${encodeURIComponent(q)}&limit=5&format=json&apiKey=${encodeURIComponent(CFG.geocoder.apiKey)}`, signal);
       out = (j.results || []).map((r) => ({ label: r.formatted, lat: r.lat, lng: r.lon, short: r.city || r.suburb || r.name || String(r.formatted).split(',')[0] }));
     } else {
@@ -31,7 +40,9 @@
   G.reverse = async (lat, lng) => {
     const key = `rev:${lat.toFixed(4)},${lng.toFixed(4)}`; if (cache.has(key)) return cache.get(key);
     let label = null;
-    try {
+    const found = await viaServer(`/map/reverse?lat=${lat}&lng=${lng}`);
+    if (found) label = found.label;
+    else try {
       if (G.mode() === 'typeahead') { const j = await getJson(`https://api.geoapify.com/v1/geocode/reverse?lat=${lat}&lon=${lng}&format=json&apiKey=${encodeURIComponent(CFG.geocoder.apiKey)}`); label = j.results && j.results[0] && j.results[0].formatted; }
       else { const wait = Math.max(0, 1100 - (Date.now() - lastNominatim)); if (wait) await sleep(wait); lastNominatim = Date.now(); const j = await getJson(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`); label = j && j.display_name; }
     } catch { label = null; }

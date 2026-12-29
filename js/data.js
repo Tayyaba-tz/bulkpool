@@ -132,7 +132,7 @@
 
   D.refresh = async function () {
     if (!live()) return;
-    const [me, pools, orders, convs, notes] = await Promise.all([api.request('GET', '/me'), api.request('GET', '/pools'), api.request('GET', '/orders'), api.request('GET', '/conversations'), api.request('GET', '/me/notifications').catch(() => ({ items: [] }))]);
+    const [me, pools, orders, convs, notes] = await Promise.all([api.request('GET', '/me'), api.request('GET', '/pools'), api.request('GET', '/orders'), api.request('GET', '/conversations'), api.request('GET', '/notifications').catch(() => ({ items: [] }))]);
     setServerNotes(notes.items || []);
     S.profile = { ...defaultProfile(), ...me, id: String(me.id), avatar: me.avatar || '' }; S.settings = { ...defaultSettings(), ...(me.settings || {}) };
     S.pools = (pools.items || pools).map(normalizePool); S.memberships = (orders.items || orders).map((o) => ({ poolId: o.poolId, qty: o.quantity ?? o.qty, ref: o.ref, note: o.note || '', joinedAt: typeof o.joinedAt === 'number' ? o.joinedAt : o.joinedAt ? Date.parse(o.joinedAt) : NOW() }));
@@ -194,7 +194,7 @@
   sel.notifications = () => {
     const out = [], st = S.settings || defaultSettings();
     /* Signed in, MOQ-reached and deadline notices come from the server, so they are not repeated here. */
-    if (live()) (S.serverNotes || []).forEach((n) => out.push({ id: `srv:${n.id}`, icon: n.kind === 'alert' ? 'trend' : n.kind === 'met' ? 'box' : 'clock', title: n.title, detail: n.detail, href: n.poolId ? `#order?id=${n.poolId}` : '#home' }));
+    if (live()) (S.serverNotes || []).forEach((n) => out.push({ id: `srv:${n.id}`, icon: n.kind === 'alert' ? 'trend' : n.kind === 'met' ? 'box' : 'clock', title: n.title, detail: n.body, href: n.poolId ? `#order?id=${n.poolId}` : '#home' }));
     sel.orders().forEach((o) => {
       const p = o.pool, left = U.daysLeft(p.deadlineDate);
       if (st.milestones) {
@@ -270,7 +270,8 @@
   };
   /* Files go straight to storage through short-lived signed links, then the pool refers to them by id. */
   async function uploadFiles(files, ids) {
-    for (const f of files) {
+    for (const original of files) {
+      const f = await compressImage(original);
       const t = await api.request('POST', '/uploads', { filename: f.name, size: f.size });
       ids.push(t.id);
       let res;
@@ -354,14 +355,40 @@
   /* Reminders and alert matches are produced by the server's background jobs. */
   D.syncNotifications = async () => {
     if (!live()) return;
-    const res = await api.request('GET', '/me/notifications');
+    const res = await api.request('GET', '/notifications');
     if (!live()) return;
     const items = res.items || [];
     if (JSON.stringify(items) !== JSON.stringify(S.serverNotes)) { setServerNotes(items); BP.emit('change'); }
   };
-  D.alerts = async () => (await api.request('GET', '/me/alerts')).items;
-  D.addAlert = (alert) => api.request('POST', '/me/alerts', alert);
-  D.removeAlert = (id) => api.request('DELETE', `/me/alerts/${encodeURIComponent(id)}`);
+  /* "Saved alerts" are the server's saved searches. */
+  D.alerts = async () => { const r = await api.request('GET', '/saved-searches'); return (r.items || r).map((a) => ({ id: a.id, keyword: a.keywords, category: a.category, city: a.city })); };
+  D.addAlert = (a) => api.request('POST', '/saved-searches', { name: (a.keyword || a.category || a.city).slice(0, 100).padEnd(2, ' '), keywords: a.keyword, category: a.category || null, city: a.city || null, minScore: 30 });
+  D.removeAlert = (id) => api.request('DELETE', `/saved-searches/${encodeURIComponent(id)}`);
+  D.magicLink = async (email) => { if (!server()) throw new NotConnectedError('Sending a sign-in link'); return api.request('POST', '/auth/magic-link', { email }, { noAuthRedirect: true }); };
+  D.magicVerify = async (token) => { if (!server()) throw new NotConnectedError('Signing in'); await setSession(await api.request('POST', '/auth/magic-link/verify', { token }, { noAuthRedirect: true })); };
+  /* Swap the session token shortly before it expires. */
+  D.refreshSession = async () => {
+    if (!live() || !S.session) return;
+    let exp; try { exp = JSON.parse(atob(S.session.token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000; } catch { return; }
+    if (exp - Date.now() > 10 * 60 * 1000) return;
+    const stored = U.read(K('session'), null); // another tab may have refreshed already
+    if (stored && stored.token !== S.session.token) { S.session = stored; return; }
+    const res = await api.request('POST', '/auth/refresh');
+    S.session = { ...S.session, token: res.token }; U.write(K('session'), S.session);
+  };
+  /* Shrink big photos in the browser to save data; the server checks them again. */
+  async function compressImage(file) {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 600 * 1024 || !window.createImageBitmap) return file;
+    try {
+      const img = await createImageBitmap(file, { imageOrientation: 'from-image' }), k = Math.min(1, 2048 / Math.max(img.width, img.height));
+      const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const type = file.type === 'image/png' ? 'image/webp' : file.type;
+      const blob = await new Promise((done) => c.toBlob(done, type, 0.85));
+      if (!blob || blob.type !== type || blob.size >= file.size) return file;
+      return new File([blob], file.type === 'image/png' ? file.name.replace(/\.png$/i, '.webp') : file.name, { type });
+    } catch { return file; }
+  }
   D.changePassword = async (currentPassword, newPassword) => {
     if (!live()) throw new NotConnectedError('Changing your password');
     await api.request('POST', '/me/password', { currentPassword, newPassword });
@@ -394,8 +421,7 @@
   };
   D.deleteConversation = (id) => { D.setConvMeta(id, { deleted: true, unread: 0 }); };
   D.markNotifRead = (ids) => {
-    const server = ids.filter((id) => id.startsWith('srv:') && !S.notifRead.includes(id)).map((id) => Number(id.slice(4)));
-    if (live() && server.length) api.request('POST', '/me/notifications/read', { ids: server }).catch(() => {});
+    if (live() && ids.some((id) => id.startsWith('srv:') && !S.notifRead.includes(id))) api.request('POST', '/notifications/read').catch(() => {});
     S.notifRead = [...new Set([...S.notifRead, ...ids])]; persist(['notifRead']); BP.emit('change'); };
   D.setLocation = (loc) => { S.location = { label: loc.label, short: loc.short || String(loc.label).split(',')[0], lat: loc.lat, lng: loc.lng }; persist(['location']); BP.emit('location'); BP.emit('change'); };
 

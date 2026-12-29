@@ -10,7 +10,7 @@ window.BP_CONFIG = {
      - provider 'geoapify' with an apiKey enables suggestions while typing.
      - With no key the app falls back to the public OpenStreetMap Nominatim service,
        which forbids type-ahead, so suggestions appear when the user presses Search or Enter. */
-  geocoder: { provider: 'geoapify', apiKey: '' },
+  geocoder: { provider: 'geoapify', apiKey: '90715a3df4094a258467bb13b8799406' },
 
   /* Vector basemap style (OpenFreeMap needs no key). */
   mapStyle: 'https://tiles.openfreemap.org/styles/liberty',
