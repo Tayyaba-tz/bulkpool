@@ -1,5 +1,5 @@
 /* BulkPool service worker: caches the app shell for offline use. Never caches API calls or map tiles. */
-const VERSION = 'bp-shell-v14';
+const VERSION = 'bp-shell-v15';
 const SHELL = ['./', 'index.html', 'offline.html', 'styles.css', 'css/extra.css', 'css/fonts.css', 'manifest.webmanifest', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css',
   'js/config.js', 'js/utils.js', 'js/data.js', 'js/live.js', 'js/features.js', 'js/components.js', 'js/geo.js', 'js/layout.js', 'js/main.js',
   'js/pages/overview.js', 'js/pages/map.js', 'js/pages/pool.js', 'js/pages/post.js', 'js/pages/messages.js', 'js/pages/account.js', 'js/pages/static.js', 'js/pages/auth.js',
@@ -9,7 +9,7 @@ self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then(
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
   const req = e.request; if (req.method !== 'GET') return;
-  const url = new URL(req.url); if (url.origin !== location.origin) return;   // tiles, geocoding and API stay on the network
+  const url = new URL(req.url); if (url.origin !== location.origin || url.pathname.startsWith('/api/')) return;   // tiles, geocoding and API stay on the network
   if (req.mode === 'navigate') {
     e.respondWith(fetch(req).then((r) => { const copy = r.clone(); caches.open(VERSION).then((c) => c.put('index.html', copy)); return r; }).catch(() => caches.match('index.html').then((r) => r || caches.match('offline.html'))));
     return;
