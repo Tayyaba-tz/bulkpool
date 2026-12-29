@@ -153,3 +153,12 @@ def authenticate_websocket_token(db: Session, token: str) -> User | None:
 def active_session(request: Request, user: User = Depends(current_user)) -> AuthSession:
     """Dependency for endpoints that need to revoke the caller's own session."""
     return request.state.auth_session
+
+
+def optional_user(request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+                  db: Session = Depends(get_db)) -> User | None:
+    """For public pages that show more to members."""
+    try:
+        return current_user(request, credentials, db) if credentials else None
+    except HTTPException:
+        return None

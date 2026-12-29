@@ -282,30 +282,28 @@ def test_phone_verification_honest_unavailable_and_configured_flow(client: TestC
     assert r1.status_code == r2.status_code == 501
     assert client.get("/me", headers=headers).json()["phoneVerified"] is False
 
-    # With test-only Twilio configuration and a mocked transport, real verification works.
+    # With test-only WhatsApp configuration and a mocked transport, real verification works.
     monkeypatch.setattr(
         config,
         "settings",
         dataclasses.replace(
             config.settings,
-            sms_provider="twilio",
-            twilio_account_sid="test-sid",
-            twilio_auth_token="test-token",
-            twilio_from_number="+10000000000",
+                        whatsapp_access_token="test-token",
+            whatsapp_phone_number_id="123456",
         ),
     )
     sent = []
 
     def fake_post(url, **kwargs):
-        sent.append(kwargs["data"]["Body"])
+        sent.append(kwargs["json"]["template"]["components"][0]["parameters"][0]["text"])
 
         class R:
-            status_code = 201
+            status_code = 200
         return R()
 
-    monkeypatch.setattr("app.core.sms.httpx.post", fake_post)
+    monkeypatch.setattr("app.core.whatsapp.httpx.post", fake_post)
     assert client.post("/me/verification/phone", headers=headers, json={"phone": "+923001234567"}).status_code == 200
-    code = re.search(r"code is (\d{6})", sent[-1]).group(1)
+    code = sent[-1]
     assert client.post("/me/verification/phone/confirm", headers=headers, json={"code": "000000" if code != "000000" else "111111"}).status_code == 400
     assert client.post("/me/verification/phone/confirm", headers=headers, json={"code": code}).status_code == 200
     assert client.get("/me", headers=headers).json()["phoneVerified"] is True

@@ -24,7 +24,6 @@ class User(Base):
     settings_buyer_messages: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     settings_seller_messages: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     settings_public_posts: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
-    settings_email_summaries: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
 
 class Pool(Base):
@@ -47,6 +46,8 @@ class Pool(Base):
     )
     thumb: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str | None] = mapped_column(String(20), nullable=True, default="Gathering")
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    completed_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     owner = relationship("User")
@@ -264,25 +265,21 @@ class Job(Base):
     last_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
 
-class Notification(Base):
-    __tablename__ = "notifications"
+class ContentReport(Base):
+    __tablename__ = "content_reports"
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
-    kind: Mapped[str] = mapped_column(String(20))  # due | met | expired | alert
-    title: Mapped[str] = mapped_column(String(255))
-    detail: Mapped[str] = mapped_column(String(255), default="")
-    pool_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    dedupe_key: Mapped[str] = mapped_column(String(120), unique=True)
-    read: Mapped[bool] = mapped_column(Boolean, default=False)
-    summarized: Mapped[bool] = mapped_column(Boolean, default=False)
+    reporter_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    pool_id: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(String(40))
+    details: Mapped[str] = mapped_column(String(1000), default="")
+    status: Mapped[str] = mapped_column(String(20), default="open")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
 
 
-class SavedAlert(Base):
-    __tablename__ = "saved_alerts"
+class VerificationRecord(Base):
+    __tablename__ = "verification_records"
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
-    keyword: Mapped[str] = mapped_column(String(80), default="")
-    category: Mapped[str] = mapped_column(String(80), default="")
-    city: Mapped[str] = mapped_column(String(100), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    method: Mapped[str] = mapped_column(String(20))
+    target: Mapped[str] = mapped_column(String(80))
+    verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)

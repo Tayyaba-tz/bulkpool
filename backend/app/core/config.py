@@ -81,10 +81,11 @@ class Settings:
     email_from: str
     local_outbox_dir: Path
     # SMS provider
-    sms_provider: str
-    twilio_account_sid: str
-    twilio_auth_token: str
-    twilio_from_number: str
+    whatsapp_access_token: str
+    whatsapp_phone_number_id: str
+    whatsapp_template_name: str
+    whatsapp_template_language: str
+    whatsapp_api_version: str
     # Auth / rate limits
     login_max_failures: int
     login_lockout_minutes: int
@@ -140,9 +141,6 @@ def load_settings() -> Settings:
         raise RuntimeError("EMAIL_PROVIDER must be 'none', 'local' or 'resend'.")
     if email_provider == "local" and app_env == "production":
         raise RuntimeError("EMAIL_PROVIDER=local is not allowed when APP_ENV=production.")
-    sms_provider = os.getenv("SMS_PROVIDER", "none").strip().lower()
-    if sms_provider not in ("none", "twilio"):
-        raise RuntimeError("SMS_PROVIDER must be 'none' or 'twilio'.")
 
     storage_backend = os.getenv("STORAGE_BACKEND", "local").strip().lower()
     s3_bucket = os.getenv("S3_BUCKET", "").strip()
@@ -172,10 +170,11 @@ def load_settings() -> Settings:
         resend_api_key=os.getenv("RESEND_API_KEY", "").strip(),
         email_from=os.getenv("EMAIL_FROM", "").strip(),
         local_outbox_dir=_dir_env("LOCAL_OUTBOX_DIR", BASE_DIR / ".local_outbox"),
-        sms_provider=sms_provider,
-        twilio_account_sid=os.getenv("TWILIO_ACCOUNT_SID", "").strip(),
-        twilio_auth_token=os.getenv("TWILIO_AUTH_TOKEN", "").strip(),
-        twilio_from_number=os.getenv("TWILIO_FROM_NUMBER", "").strip(),
+        whatsapp_access_token=os.getenv("WHATSAPP_ACCESS_TOKEN", "").strip(),
+        whatsapp_phone_number_id=os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip(),
+        whatsapp_template_name=os.getenv("WHATSAPP_TEMPLATE_NAME", "verification_code").strip(),
+        whatsapp_template_language=os.getenv("WHATSAPP_TEMPLATE_LANGUAGE", "en_US").strip(),
+        whatsapp_api_version=os.getenv("WHATSAPP_API_VERSION", "v25.0").strip(),
         login_max_failures=_int_env("LOGIN_MAX_FAILURES", 5),
         login_lockout_minutes=_int_env("LOGIN_LOCKOUT_MINUTES", 15),
         login_max_per_email_per_minute=_int_env("LOGIN_MAX_PER_EMAIL_PER_MINUTE", 8),

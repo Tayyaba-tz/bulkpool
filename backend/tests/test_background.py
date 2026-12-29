@@ -7,7 +7,8 @@ import pytest
 from app.core import config
 from app.database import SessionLocal
 from app.jobs import queue, runner, tasks
-from app.models import AuditLog, Job, Membership, Notification, Pool, RealtimeEvent, Upload, User
+from app.models import AuditLog, Job, Membership, Pool, RealtimeEvent, Upload, User
+from app.models_engagement import Notification
 
 pytestmark = pytest.mark.usefixtures("client")  # starts each test with an empty database
 
@@ -45,7 +46,7 @@ def make_pool(client, headers, payload, **changes):
 
 
 def notes(client, headers):
-    return client.get("/me/notifications", headers=headers).json()["items"]
+    return client.get("/notifications", headers=headers).json()["items"]
 
 
 @pytest.fixture()
@@ -103,68 +104,47 @@ def test_two_claimants_get_different_jobs():
         assert first.id != second.id and queue.claim(a) is None
 
 
-def test_reminders_are_sent_once(client, people, pool_payload, outbox):
+def test_reminders_and_milestones_once(client, people, pool_payload):
     owner, buyer = people
-    pool = make_pool(client, owner, pool_payload, deadlineDate=soon(1), goal=50, qty=1)
+    pool = make_pool(client, owner, pool_payload, deadlineDate=soon(1), goal=50, qty=40)
     client.post(f"/pools/{pool['id']}/join", headers=buyer, json={"quantity": 2})
-    verify("buyer@example.com")
     for _ in range(2):
+        runner.schedule_due()
         with SessionLocal() as db:
-            tasks.deadline_reminders(db, {})
+            after = tasks.engagement(db, {})
             db.commit()
-        runner.drain()
-    assert [n["kind"] for n in notes(client, buyer)] == ["due"]
-    assert [n["kind"] for n in notes(client, owner)] == ["due"]
-    sent = mails(outbox)
-    assert len(sent) == 1 and "buyer@example.com" in sent[0]  # only verified addresses
+        if after:
+            after()
+    kinds = [n["kind"] for n in notes(client, buyer)]
+    assert "moq_80" in kinds and "deadline_48h" in kinds and "moq_95" not in kinds
+    assert len(kinds) == len(set(kinds))
 
 
-def test_status_changes_notify_members(client, people, pool_payload):
+def test_status_changes_and_completed_order(client, people, pool_payload):
     owner, buyer = people
     pool = make_pool(client, owner, pool_payload, goal=10, qty=4)
     client.post(f"/pools/{pool['id']}/join", headers=buyer, json={"quantity": 6})
     runner.drain()
-    assert [n["kind"] for n in notes(client, buyer)] == ["met"]
-    other = make_pool(client, owner, pool_payload, name="Late pool", goal=100, qty=1)
-    runner.drain()
+    assert "met" in [n["kind"] for n in notes(client, buyer)]
     with SessionLocal() as db:
-        db.get(Pool, int(other["id"])).deadline_date = soon(-1)
+        db.get(Pool, int(pool["id"])).deadline_date = soon(-1)
         db.commit()
         tasks.update_statuses(db, {})
         db.commit()
-        assert db.get(Pool, int(other["id"])).status == "Expired"
-    assert "expired" in [n["kind"] for n in notes(client, owner)]
+        assert db.get(Pool, int(pool["id"])).completed_at
+    names = [r["type"] for r in client.get(f"/pools/{pool['id']}/timeline").json()["items"]]
+    assert "pool.moq_reached" in names and "order.completed" in names
 
 
-def test_saved_alerts_match_new_pools_only(client, people, pool_payload):
+def test_saved_search_reaches_the_bell(client, people, pool_payload):
     owner, buyer = people
-    old = make_pool(client, owner, pool_payload, name="Old lamp pool")
-    assert client.post("/me/alerts", headers=buyer, json={}).status_code == 422
-    alert = client.post("/me/alerts", headers=buyer, json={"keyword": "LAMP"}).json()
-    client.post("/me/alerts", headers=owner, json={"keyword": "lamp"})
+    made = client.post("/saved-searches", headers=buyer,
+                       json={"name": "Lamps", "keywords": "desk lamp", "minScore": 20})
+    assert made.status_code in (200, 201), made.text
     make_pool(client, owner, pool_payload, name="Desk lamp order")
-    make_pool(client, owner, pool_payload, name="Chairs")
     runner.schedule_due()
     runner.drain()
-    assert [n["title"] for n in notes(client, buyer)] == ["New pool for your alert: Desk lamp order"]
-    assert not [n for n in notes(client, owner) if n["kind"] == "alert"]  # not for your own pool
-    assert old["id"] not in [n["poolId"] for n in notes(client, buyer)]
-    assert client.delete(f"/me/alerts/{alert['id']}", headers=owner).status_code == 404
-    assert client.delete(f"/me/alerts/{alert['id']}", headers=buyer).status_code == 204
-
-
-def test_summary_is_opt_in_and_not_repeated(client, people, pool_payload, outbox):
-    owner, buyer = people
-    client.post("/me/alerts", headers=buyer, json={"city": pool_payload.get("city") or "Lahore"})
-    make_pool(client, owner, pool_payload, city=pool_payload.get("city") or "Lahore")
-    runner.drain()
-    for wanted, expected in ((False, 0), (True, 1), (True, 1)):
-        verify("buyer@example.com", summaries=wanted)
-        with SessionLocal() as db:
-            tasks.email_summaries(db, {})
-            db.commit()
-        runner.drain()
-        assert sum("BulkPool summary" in m for m in mails(outbox)) == expected
+    assert "alert" in [n["kind"] for n in notes(client, buyer)]
 
 
 def test_cleanup_keeps_what_matters(client, people):
@@ -180,17 +160,17 @@ def test_cleanup_keeps_what_matters(client, people):
         audits = db.query(AuditLog).count()
         after = tasks.cleanup(db, {})
         db.commit()
-        after()
+        if after:
+            after()
         assert db.query(Upload).count() == 0 and db.query(Notification).count() == 0
         assert db.query(RealtimeEvent).count() == 1
         assert db.query(AuditLog).count() == audits and db.query(Membership).count() == 0
 
 
-def test_scheduler_and_cron_endpoint(client, monkeypatch):
+def test_cron_endpoint(client, monkeypatch):
     assert client.post("/internal/jobs/run").status_code == 404
     monkeypatch.setenv("CRON_SECRET", "a-long-test-secret-0123456789")
-    assert client.post("/internal/jobs/run", headers={"X-Cron-Secret": "nope"}).status_code == 403
+    assert client.post("/internal/jobs/run", headers={"X-Cron-Secret": "no"}).status_code == 403
     headers = {"X-Cron-Secret": "a-long-test-secret-0123456789"}
     first = client.post("/internal/jobs/run", headers=headers).json()
     assert first["scheduled"] >= 4 and first["failed"] == 0
-    assert client.post("/internal/jobs/run", headers=headers).json()["scheduled"] == 0

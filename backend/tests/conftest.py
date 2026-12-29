@@ -19,7 +19,8 @@ os.environ["UPLOAD_DIR"] = str(_TEST_DB_DIR / "uploads")
 os.environ["SECRET_KEY"] = "test-only-secret-key-at-least-32-characters-long-0123456789"
 os.environ["ACCESS_TOKEN_MINUTES"] = "60"
 os.environ["EMAIL_PROVIDER"] = "none"
-os.environ["SMS_PROVIDER"] = "none"
+os.environ["WHATSAPP_ACCESS_TOKEN"] = ""
+os.environ["WHATSAPP_PHONE_NUMBER_ID"] = ""
 # Generous defaults so unrelated test suites aren't tripped by auth rate limits;
 # Phase 4 tests override settings explicitly with strict limits.
 os.environ["SIGNUP_MAX_PER_IP_PER_HOUR"] = "10000"

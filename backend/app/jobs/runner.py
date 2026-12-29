@@ -25,7 +25,7 @@ log = structlog.get_logger()
 def schedule_due(now: datetime | None = None) -> int:
     now = now or datetime.now(timezone.utc)
     hour, day = now.strftime("%Y-%m-%dT%H"), now.strftime("%Y-%m-%d")
-    due = [("update_statuses", hour), ("deadline_reminders", hour), ("match_alerts", hour),
+    due = [("update_statuses", hour), ("engagement", now.strftime("%Y-%m-%dT%H:") + str(now.minute // 15)), ("match_alerts", hour),
            ("cleanup", day)]
     if now.hour >= SUMMARY_HOUR_UTC:
         due.append(("email_summaries", day))

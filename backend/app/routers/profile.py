@@ -4,8 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
-from ..core import config
-from ..core.sms import get_sms_provider
+from ..core.whatsapp import get_whatsapp_provider
 from ..database import get_db
 from ..schemas import (
     NotificationSettingsIn,
@@ -19,13 +18,13 @@ from ..services import auth as auth_service
 from ..services import rate_limit
 from ..services.accounts import apply_profile_patch, apply_settings
 from ..services.activity import write_audit
+from ..services.accounts_extra import delete_account as erase_account, record_verification
 from .auth import user_payload
 
 router = APIRouter(tags=["Profile"])
 
-SMS_NOT_CONFIGURED = (
-    "Phone verification is not configured. Set SMS_PROVIDER=twilio and "
-    "TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER to enable it."
+WHATSAPP_NOT_CONFIGURED = (
+    "Phone verification is not configured. Set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID."
 )
 
 
@@ -70,13 +69,9 @@ def change_password(
 
 @router.delete("/me")
 def delete_me(user=Depends(current_user), db: Session = Depends(get_db)):
-    """Soft deactivate; revoke all sessions while keeping historical group data intact."""
-    user.active = False
-    write_audit(db, "user.deactivated", actor_id=user.id, entity_type="user", entity_id=user.id)
-    db.commit()
-    auth_service.revoke_all_sessions(db, user.id)
-    return {"message": "Account deactivated"}
-
+    write_audit(db, "user.deleted", actor_id=user.id, entity_type="user", entity_id=user.id)
+    erase_account(db, user)
+    return {"message": "Your account and personal data were deleted."}
 
 @router.put("/me/settings")
 def settings(data: NotificationSettingsIn, user=Depends(current_user), db: Session = Depends(get_db)):
@@ -91,16 +86,15 @@ def phone_start(
     user=Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    s = config.settings
     rate_limit.check_rate_limit(
         db, rate_limit.scope_key("phone_req_ip", auth_service.client_ip(request)), 10, 900
     )
     rate_limit.check_rate_limit(
         db, rate_limit.scope_key("phone_req_user", str(user.id)), 5, 3600
     )
-    provider = get_sms_provider()
+    provider = get_whatsapp_provider()
     if provider is None:
-        raise HTTPException(501, SMS_NOT_CONFIGURED)
+        raise HTTPException(501, WHATSAPP_NOT_CONFIGURED)
     phone = data.phone.strip()
     user.phone = phone  # stored unverified; phone_verified only changes on successful confirmation
     user.phone_verified = False
@@ -108,8 +102,8 @@ def phone_start(
     try:
         auth_service.request_phone_otp(db, user, phone, provider)
     except Exception as exc:
-        raise HTTPException(503, "SMS delivery failed. Please try again later.") from exc
-    return {"message": "If the number is valid, a verification code has been sent."}
+        raise HTTPException(503, "WhatsApp delivery failed. Please try again later.") from exc
+    return {"message": "If the number is valid, a code has been sent on WhatsApp."}
 
 
 @router.post("/me/verification/phone/confirm")
@@ -122,9 +116,11 @@ def phone_confirm(
     rate_limit.check_rate_limit(
         db, rate_limit.scope_key("phone_verify_user", str(user.id)), 8, 900
     )
-    if get_sms_provider() is None:
-        raise HTTPException(501, SMS_NOT_CONFIGURED)
+    if get_whatsapp_provider() is None:
+        raise HTTPException(501, WHATSAPP_NOT_CONFIGURED)
     if user.phone is None:
         raise HTTPException(400, "Request a code for your phone number first.")
     updated = auth_service.confirm_phone_otp(db, user, user.phone, data.code)
+    record_verification(db, user, "whatsapp", user.phone)
+    db.commit()
     return {"message": "Phone number verified", "phone": updated.phone}

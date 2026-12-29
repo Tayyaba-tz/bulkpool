@@ -31,35 +31,8 @@ def upgrade() -> None:
         sa.Column("last_error", sa.String(500), nullable=True),
     )
     op.create_index("ix_jobs_due", "jobs", ["status", "run_at"])
-    op.create_table(
-        "notifications",
-        sa.Column("id", sa.Integer(), primary_key=True),
-        sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),
-        sa.Column("kind", sa.String(20), nullable=False),
-        sa.Column("title", sa.String(255), nullable=False),
-        sa.Column("detail", sa.String(255), nullable=False),
-        sa.Column("pool_id", sa.Integer(), nullable=True),
-        sa.Column("dedupe_key", sa.String(120), nullable=False, unique=True),
-        sa.Column("read", sa.Boolean(), nullable=False),
-        sa.Column("summarized", sa.Boolean(), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-    )
-    op.create_index("ix_notifications_user_id", "notifications", ["user_id"])
-    op.create_table(
-        "saved_alerts",
-        sa.Column("id", sa.Integer(), primary_key=True),
-        sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),
-        sa.Column("keyword", sa.String(80), nullable=False),
-        sa.Column("category", sa.String(80), nullable=False),
-        sa.Column("city", sa.String(100), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-    )
-    op.create_index("ix_saved_alerts_user_id", "saved_alerts", ["user_id"])
-
 
 def downgrade() -> None:
-    op.drop_table("saved_alerts")
-    op.drop_table("notifications")
     op.drop_table("jobs")
     with op.batch_alter_table("pools") as batch:
         batch.drop_column("status")

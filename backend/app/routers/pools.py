@@ -18,7 +18,7 @@ from ..core.upload import safe_filename
 from ..database import get_db
 from ..models import Conversation, ConversationMember, Membership, Pool, PoolAttachment
 from ..schemas import JoinIn
-from ..security import current_user
+from ..security import current_user, optional_user
 from ..jobs.queue import enqueue
 from ..services.activity import record_event, record_moq_if_reached, write_audit
 from ..services.conversations import (
@@ -115,14 +115,28 @@ async def _incoming(request: Request):
 def list_pools(
     search: str | None = None,
     city: str | None = None,
+    category: str | None = None,
+    status: str | None = None,
+    sort: str = "newest",
+    viewer=Depends(optional_user),
     db: Session = Depends(get_db),
 ):
-    query = db.query(Pool)
+    query = db.query(Pool).filter(Pool.hidden.is_(False))
     if search:
         query = query.filter(Pool.name.ilike(f"%{search}%"))
     if city:
         query = query.filter(Pool.city.ilike(f"%{city}%"))
-    return {"items": [pool_out(p, db) for p in query.order_by(Pool.created_at.desc()).all()]}
+    if category:
+        query = query.filter(Pool.category == category)
+    items = [pool_out(p, db, viewer.id if viewer else None)
+             for p in query.order_by(Pool.created_at.desc()).all()]
+    if status:
+        items = [i for i in items if i["status"] == status]
+    if sort == "deadline":
+        items.sort(key=lambda i: i["deadlineDate"])
+    elif sort == "progress":
+        items.sort(key=lambda i: i["qty"] / i["goal"], reverse=True)
+    return {"items": items}
 
 
 def _create(db: Session, user, data, direct) -> dict:
@@ -144,7 +158,7 @@ def _create(db: Session, user, data, direct) -> dict:
         enqueue(db, "update_statuses", {"pool_id": pool.id})
         _commit_files(db, written, obsolete)
     db.refresh(pool)
-    return pool_out(pool, db)
+    return pool_out(pool, db, user.id)
 
 
 @router.post("/pools", status_code=200)
@@ -156,8 +170,11 @@ async def create_pool(request: Request, user=Depends(current_user), db: Session 
 
 
 @router.get("/pools/{pool_id}")
-def get_pool(pool_id: int, db: Session = Depends(get_db)):
-    return pool_out(_require_pool(db, pool_id), db)
+def get_pool(pool_id: int, viewer=Depends(optional_user), db: Session = Depends(get_db)):
+    pool = _require_pool(db, pool_id)
+    if pool.hidden:
+        raise HTTPException(404, "Pool not found")
+    return pool_out(pool, db, viewer.id if viewer else None)
 
 
 def _edit(db: Session, user, pool_id: int, data, direct) -> dict:
@@ -172,7 +189,7 @@ def _edit(db: Session, user, pool_id: int, data, direct) -> dict:
         enqueue(db, "update_statuses", {"pool_id": pool.id})
         _commit_files(db, written, obsolete)
     db.refresh(pool)
-    return pool_out(pool, db)
+    return pool_out(pool, db, user.id)
 
 
 def _require_owner(db: Session, pool_id: int, user) -> Pool:
@@ -245,7 +262,7 @@ def delete_attachment(pool_id: int, attachment_id: int, user=Depends(current_use
         write_audit(db, "file.removed", actor_id=user.id, entity_type="pool", entity_id=pool_id)
         db.commit()
     delete_objects([key])
-    return pool_out(pool, db)
+    return pool_out(pool, db, user.id)
 
 
 @router.post("/pools/{pool_id}/join")
@@ -291,7 +308,7 @@ def join_pool(
         enqueue(db, "update_statuses", {"pool_id": pool.id})
         db.commit()
     get_hub(request).broadcaster.wake()
-    return pool_out(pool, db)
+    return pool_out(pool, db, user.id)
 
 
 @router.delete("/pools/{pool_id}/membership")

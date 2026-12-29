@@ -98,7 +98,6 @@ class NotificationSettingsIn(BaseModel):
     buyerMessages: bool = True
     sellerMessages: bool = True
     publicPosts: bool = True
-    emailSummaries: bool | None = None
 
 
 class DisputeIn(BaseModel):

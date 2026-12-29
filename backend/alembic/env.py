@@ -18,6 +18,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.core.config import settings  # noqa: E402
 from app.database import Base  # noqa: E402
+from app import models_engagement, models_map, models_matching  # noqa: F401
 import app.models  # noqa: E402, F401 - register all mapped tables
 
 config = context.config

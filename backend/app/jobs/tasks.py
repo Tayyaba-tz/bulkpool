@@ -8,24 +8,22 @@ import time
 from datetime import date, timedelta
 
 from sqlalchemy import delete, func
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..core import config
-from ..core.email import get_email_provider
-from ..models import (AuthCredential, AuthRateLimit, Job, Membership, Notification, Pool,
-                      RealtimeEvent, SavedAlert, Upload, User, now_utc)
+from ..database import SessionLocal
+from ..engagement.alerts import run_pool_alerts, run_quote_alerts, run_recurring_orders
+from ..engagement.notify import create_notification, send_digests
+from ..engagement.push import deliver
+from ..matching.service import run_alerts as run_matching
+from ..models import (AuthCredential, AuthRateLimit, Job, Membership, Pool, RealtimeEvent, Upload, now_utc)
 from ..models import Session as LoginSession
+from ..models_engagement import Notification
+from ..models_matching import MatchNotification
+from ..services.activity import record_event
 from ..services.pools import pool_status
 from ..services.realtime import pool_channel, publish
 from ..services.uploads import delete_objects
-from .queue import enqueue
 
-REMINDER_DAYS = 2
-
-
-def _link(pool_id: int) -> str:
-    return f"{config.settings.frontend_url.rstrip('/')}/#order?id={pool_id}"
 
 
 def _total(db: Session, pool_id: int) -> int:
@@ -33,47 +31,9 @@ def _total(db: Session, pool_id: int) -> int:
         Membership.pool_id == pool_id).scalar()
 
 
-def _audience(db: Session, pool: Pool) -> list[User]:
-    ids = {pool.owner_id} | {row.user_id for row in
-                            db.query(Membership.user_id).filter(Membership.pool_id == pool.id)}
-    return db.query(User).filter(User.id.in_(ids), User.active.is_(True),
-                                 User.settings_milestones.is_(True)).all()
 
-
-def notify(db: Session, user: User, kind: str, pool: Pool, key: str, title: str, detail: str,
-           email: bool = False) -> bool:
-    """Create a notification once. Optionally queue an email to a verified address."""
-    if db.query(Notification.id).filter(Notification.dedupe_key == key).first():
-        return False
-    try:
-        with db.begin_nested():
-            db.add(Notification(user_id=user.id, kind=kind, pool_id=pool.id, dedupe_key=key,
-                                title=title[:255], detail=detail[:255]))
-    except IntegrityError:
-        return False
-    if email and user.email_verified and config.settings.email_provider != "none":
-        enqueue(db, "send_email", {"user_id": user.id, "subject": title[:200],
-                                   "text": f"{detail}\n\n{_link(pool.id)}"}, dedupe_key=f"mail:{key}")
-    return True
-
-
-def deadline_reminders(db: Session, payload: dict) -> None:
-    today = date.today()
-    pools = db.query(Pool).filter(Pool.deadline_date >= today.isoformat(),
-                                  Pool.deadline_date <= (today + timedelta(REMINDER_DAYS)).isoformat())
-    for pool in pools.all():
-        total = _total(db, pool.id)
-        if total >= pool.goal:
-            continue
-        days = (date.fromisoformat(pool.deadline_date) - today).days
-        when = "today" if days == 0 else f"in {days} day{'s' if days > 1 else ''}"
-        for user in _audience(db, pool):
-            notify(db, user, "due", pool, f"due:{pool.id}:{pool.deadline_date}:{user.id}",
-                   f"{pool.name} ends {when}", f"{pool.goal - total} units still needed to reach the MOQ.",
-                   email=True)
-
-
-def update_statuses(db: Session, payload: dict) -> None:
+def update_statuses(db: Session, payload: dict):
+    notes = []
     query = db.query(Pool)
     if payload.get("pool_id"):
         query = query.filter(Pool.id == payload["pool_id"])
@@ -89,66 +49,57 @@ def update_statuses(db: Session, payload: dict) -> None:
                 {"poolId": str(pool.id), "status": status, "qty": total})
         messages = {
             "MOQ Reached": ("met", f"{pool.name} reached its MOQ", "Review the next step with your pool."),
-            "Expired": ("expired", f"{pool.name} expired",
-                        "The deadline passed before the MOQ was reached."),
+            "Expired": ("expired", f"{pool.name} expired", "The deadline passed before the MOQ was reached."),
         }
         if status in messages:
-            kind, title, detail = messages[status]
-            for user in _audience(db, pool):
-                notify(db, user, kind, pool, f"{kind}:{pool.id}:{pool.deadline_date}:{user.id}",
-                       title, detail)
+            kind, title, body = messages[status]
+            for user_id in {pool.owner_id} | {r.user_id for r in db.query(Membership.user_id).filter_by(pool_id=pool.id)}:
+                notes.append(create_notification(db, user_id, kind=kind, title=title, body=body, pool_id=pool.id,
+                                                 dedupe_key=f"{kind}:{pool.id}:{pool.deadline_date}"))
+    complete_orders(db)
+    return _deliver_later(db, notes)
 
 
-def match_alerts(db: Session, payload: dict) -> None:
-    query = db.query(Pool).filter(Pool.deadline_date >= date.today().isoformat())
-    if payload.get("pool_id"):
-        query = query.filter(Pool.id == payload["pool_id"])
-    else:  # the scheduled sweep only needs recent pools
-        query = query.filter(Pool.created_at >= now_utc() - timedelta(days=3))
-    alerts = db.query(SavedAlert, User).join(User, User.id == SavedAlert.user_id).filter(
-        User.active.is_(True)).all()
-    for pool in query.all():
-        words = f"{pool.name} {pool.subtitle} {pool.description}".casefold()
-        for alert, user in alerts:
-            if (pool.owner_id == user.id
-                    or pool.created_at.replace(tzinfo=None) < alert.created_at.replace(tzinfo=None)
-                    or (alert.keyword and alert.keyword.casefold() not in words)
-                    or (alert.category and alert.category != pool.category)
-                    or (alert.city and alert.city.casefold() != pool.city.casefold())):
-                continue
-            notify(db, user, "alert", pool, f"alert:{pool.id}:{user.id}",
-                   f"New pool for your alert: {pool.name}",
-                   f"{pool.category} in {pool.city or 'your area'}, open until {pool.deadline_date}.",
-                   email=True)
+def complete_orders(db: Session) -> None:
+    """An order is complete once a pool that reached its MOQ has passed its deadline."""
+    for pool in db.query(Pool).filter(Pool.completed_at.is_(None), Pool.deadline_date < date.today().isoformat()):
+        total = _total(db, pool.id)
+        if total >= pool.goal:
+            pool.completed_at = int(time.time())
+            record_event(db, "order.completed", pool_id=pool.id, quantity=total)
+
+
+def _deliver_later(db: Session, notes: list):
+    """Push and Telegram go out only after the notifications are committed."""
+    db.flush()
+    ids = [n.id for n in notes if n is not None]
+
+    def after():
+        with SessionLocal() as other:
+            deliver(other, other.query(Notification).filter(Notification.id.in_(ids)).all())
+    return after if ids else None
+
+
+def engagement(db: Session, payload: dict):
+    """80%/95% of MOQ, 48/24/2 hours left, new quotes and recurring orders."""
+    notes = run_pool_alerts(db) + run_quote_alerts(db)
+    run_recurring_orders(db)
+    return _deliver_later(db, notes)
+
+
+def match_alerts(db: Session, payload: dict):
+    run_matching(db)
+    notes = []
+    fresh = db.query(MatchNotification).filter(MatchNotification.read.is_(False)).all()
+    for match in fresh:  # show matches under the same bell as everything else
+        notes.append(create_notification(db, match.user_id, kind="alert", title=match.title,
+                            body="Matches your saved search.", pool_id=match.pool_id,
+                            dedupe_key=f"match:{match.pool_id}"))
+    return _deliver_later(db, notes)
 
 
 def email_summaries(db: Session, payload: dict) -> None:
-    if config.settings.email_provider == "none":
-        return
-    users = db.query(User).filter(User.active.is_(True), User.email_verified.is_(True),
-                                  User.settings_email_summaries.is_(True)).all()
-    for user in users:
-        rows = (db.query(Notification).filter(Notification.user_id == user.id,
-                                              Notification.summarized.is_(False),
-                                              Notification.read.is_(False))
-                .order_by(Notification.id).limit(20).all())
-        if not rows:
-            continue
-        body = "\n".join(f"- {row.title}: {row.detail}" for row in rows)
-        enqueue(db, "send_email", {
-            "user_id": user.id, "subject": "Your BulkPool summary",
-            "text": f"Updates since your last summary:\n\n{body}\n\n{config.settings.frontend_url}\n\n"
-                    "Turn these off in Settings."})
-        for row in rows:
-            row.summarized = True
-
-
-def send_email(db: Session, payload: dict) -> None:
-    # Only the user id is queued; the address is read now, so a changed one is respected.
-    user = db.get(User, payload["user_id"])
-    provider = get_email_provider()
-    if provider and user and user.active and user.email_verified:
-        provider.send_message(user.email, payload["subject"], payload["text"])
+    send_digests(db)
 
 
 def cleanup(db: Session, payload: dict):
@@ -174,10 +125,9 @@ def cleanup(db: Session, payload: dict):
 
 
 HANDLERS = {
-    "deadline_reminders": deadline_reminders,
+    "engagement": engagement,
     "update_statuses": update_statuses,
     "match_alerts": match_alerts,
     "email_summaries": email_summaries,
-    "send_email": send_email,
     "cleanup": cleanup,
 }

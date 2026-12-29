@@ -14,7 +14,6 @@ def settings_payload(user: User) -> dict:
         "buyerMessages": user.settings_buyer_messages,
         "sellerMessages": user.settings_seller_messages,
         "publicPosts": user.settings_public_posts,
-        "emailSummaries": user.settings_email_summaries,
     }
 
 
@@ -23,8 +22,6 @@ def apply_settings(db: Session, user: User, data: NotificationSettingsIn) -> dic
     user.settings_buyer_messages = data.buyerMessages
     user.settings_seller_messages = data.sellerMessages
     user.settings_public_posts = data.publicPosts
-    if data.emailSummaries is not None:  # older clients do not send it
-        user.settings_email_summaries = data.emailSummaries
     db.commit()
     db.refresh(user)
     return settings_payload(user)

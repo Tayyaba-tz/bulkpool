@@ -17,7 +17,8 @@ from .core.config import settings
 from .core.logs import setup_logging
 from .jobs.runner import run_forever
 from .database import get_db
-from .routers import auth, profile, pools, quotes, messages, support, events, uploads, tasks
+from . import models_engagement, models_map, models_matching  # noqa: F401 (register tables)
+from .routers import auth, profile, pools, quotes, messages, support, events, uploads, tasks, matching, engagement, maps, account
 from .services.realtime import EventHub
 
 
@@ -99,6 +100,10 @@ app.include_router(support.router)
 app.include_router(uploads.router)
 app.include_router(events.router)
 app.include_router(tasks.router)
+app.include_router(matching.router)
+app.include_router(engagement.router)
+app.include_router(maps.router)
+app.include_router(account.router)
 
 
 @app.exception_handler(RequestValidationError)

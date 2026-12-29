@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..core import config
 from ..core.email import EmailNotConfiguredError, EmailProvider
-from ..core.sms import SmsProvider
+from ..core.whatsapp import WhatsAppProvider as SmsProvider
 from ..core.time import as_utc, db_now, now_utc
 from ..models import AuthCredential, Session as AuthSession, User
 from ..security import (
@@ -189,8 +189,11 @@ def verify_email_otp(db: Session, user: User, code: str) -> bool:
     ok = consume_credential(
         db, user, KIND_EMAIL_OTP, user.email, code.strip(), config.settings.otp_max_attempts
     )
+    from .accounts_extra import record_verification
+
     if ok and not user.email_verified:
         user.email_verified = True
+        record_verification(db, user, "email", user.email)
         db.commit()
     return ok
 
@@ -258,3 +261,17 @@ def confirm_phone_otp(db: Session, user: User, phone: str, code: str) -> User:
     user.phone_verified = True
     db.commit()
     return user
+
+
+def consume_link(db: Session, kind: str, token: str) -> User | None:
+    """Single-use emailed link: find the row by the token's hash and use it up."""
+    row = db.query(AuthCredential).filter(
+        AuthCredential.kind == kind, AuthCredential.secret_hash == hash_secret(token.strip(), kind),
+        AuthCredential.consumed_at.is_(None), AuthCredential.expires_at > db_now(db)).first()
+    if row is None:
+        return None
+    won = db.query(AuthCredential).filter(AuthCredential.id == row.id, AuthCredential.consumed_at.is_(None)
+                                          ).update({"consumed_at": now_utc()}, synchronize_session=False)
+    db.commit()
+    user = db.get(User, row.user_id)
+    return user if won and user and user.active else None
