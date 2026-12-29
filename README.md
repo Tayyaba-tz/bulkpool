@@ -143,4 +143,4 @@ GitHub Actions runs the backend tests on both SQLite and PostgreSQL for every pu
 
 - [Tayyaba-tz](https://github.com/Tayyaba-tz)
 - [kashaf-ul-khair1](https://github.com/kashaf-ul-khair1)
-- [MA960] (https://github.com/MA960)
+- [MA960](https://github.com/MA960)
