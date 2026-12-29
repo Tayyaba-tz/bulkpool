@@ -45,6 +45,9 @@ class Pool(Base):
         String(80), default="Community updates", server_default="Community updates"
     )
     thumb: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str | None] = mapped_column(String(20), nullable=True, default="Gathering")
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    completed_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     owner = relationship("User")

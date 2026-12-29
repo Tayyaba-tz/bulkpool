@@ -6,8 +6,8 @@
   BP.actions = BP.actions || {};
   BP.registerPage = (name, def) => { pages[name] = def; };
 
-  const ALIAS = { home: 'home', overview: 'home', messages: 'messages', orders: 'orders', order: 'order', participate: 'participate', map: 'map', about: 'about', profile: 'profile', post: 'post', login: 'login', signup: 'signup', register: 'signup', forgot: 'forgot', 'forgot-password': 'forgot', demo: 'demo', help: 'help', dispute: 'help', verify: 'verify', settings: 'settings' };
-  const CRUMB = { home: 'Overview', messages: 'Messages', orders: 'Current orders', order: 'Order info', participate: 'Participate', map: 'Demand map', about: 'About us', profile: 'My profile', post: 'Post a request', login: 'Log in', signup: 'Create account', forgot: 'Reset password', demo: 'Local demo', help: 'Get Help / Dispute', verify: 'Verification', settings: 'Settings', notfound: 'Page not found' };
+  const ALIAS = { home: 'home', overview: 'home', messages: 'messages', orders: 'orders', order: 'order', participate: 'participate', map: 'map', about: 'about', profile: 'profile', post: 'post', login: 'login', signup: 'signup', register: 'signup', forgot: 'forgot', 'forgot-password': 'forgot', 'reset-password': 'reset', magic: 'magic', share: 'home', demo: 'demo', help: 'help', dispute: 'help', verify: 'verify', settings: 'settings' };
+  const CRUMB = { home: 'Overview', messages: 'Messages', orders: 'Current orders', order: 'Order info', participate: 'Participate', map: 'Demand map', about: 'About us', profile: 'My profile', post: 'Post a request', login: 'Log in', signup: 'Create account', forgot: 'Reset password', reset: 'Choose a new password', magic: 'Signing in', demo: 'Local demo', help: 'Get Help / Dispute', verify: 'Verification', settings: 'Settings', notfound: 'Page not found' };
   /* Browsing is open to everyone. These screens save or reveal personal data, so they need an account (or the local demo). */
   const PROTECTED = ['participate', 'post', 'messages', 'orders', 'profile', 'verify', 'settings'];
   const AUTH_PAGES = ['login', 'signup', 'forgot'];
@@ -32,7 +32,7 @@
     const mode = D.mode();
     if (mode === 'guest' && PROTECTED.includes(route.name)) { location.replace(BP.loginHref(location.hash)); return; }
     if (mode === 'member' && AUTH_PAGES.includes(route.name)) { location.replace(BP.safeNext(route.params.get('next'))); return; }
-    const page = pages[route.name]; const auth = AUTH_PAGES.includes(route.name);
+    const page = pages[route.name]; const auth = AUTH_PAGES.includes(route.name) || route.name === 'reset' || route.name === 'magic'; // signed-in users may open a reset link too
     document.body.classList.toggle('auth-mode', auth); closeDrawer(true);
     if (current && current.page.destroy) { try { current.page.destroy(); } catch (e) { console.error(e); } }
     current = { page, route };

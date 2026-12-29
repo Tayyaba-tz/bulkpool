@@ -74,5 +74,30 @@
     },
     destroy() { clearInterval(timer); }
   });
+  /* Opened from the emailed link: #reset-password?token=... */
+  const reset = {
+    render() {
+      const field = (id, label) => pw(id, label, 'new-password');
+      return `<div class="auth-page">${aside()}<main class="auth-main" id="auth-main"><div class="auth-card"><h1>Choose a new password.</h1><p class="auth-sub">Use at least 8 characters. You will be signed out everywhere.</p><form id="auth-form" novalidate>${field('a-pass', 'New password')}${field('a-again', 'Repeat the new password')}<div class="form-message" id="auth-msg"></div><button class="btn btn-primary full" type="submit">Save new password</button></form><p class="auth-switch"><a href="#forgot">Ask for a new link</a> or <a href="#login">log in</a></p></div></main></div>`;
+    },
+    mount(v, { params }) {
+      const form = $('#auth-form', v), msg = $('#auth-msg', v), pass = $('#a-pass', v), again = $('#a-again', v);
+      v.querySelectorAll('[data-toggle]').forEach((b) => (b.onclick = () => { const i = $('#' + b.dataset.toggle, v), show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.setAttribute('aria-pressed', show); b.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); }));
+      form.addEventListener('input', (e) => ui.clearError(e.target));
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault(); ui.clearErrors(form); ui.formMessage(msg, '', '');
+        if (pass.value.length < 8) ui.setError(pass, 'Use at least 8 characters.');
+        else if (again.value !== pass.value) ui.setError(again, 'The passwords do not match.');
+        else {
+          const btn = form.querySelector('[type=submit]'); ui.busy(btn, true, 'Saving…');
+          try { await D.confirmReset(params.get('token') || '', pass.value); ui.toast('Password updated. Log in with your new password.'); BP.go('#login'); }
+          catch (er) { ui.busy(btn, false); ui.formMessage(msg, 'error', ui.friendlyError(er)); }
+          return;
+        }
+        ui.firstInvalid(form);
+      });
+    }
+  };
+  BP.registerPage('reset', reset);
   BP.registerPage('login', make('login')); BP.registerPage('signup', make('signup')); BP.registerPage('forgot', make('forgot'));
 })();

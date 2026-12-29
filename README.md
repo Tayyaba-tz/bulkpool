@@ -1,61 +1,52 @@
 # BulkPool
 
-Group-buying app: people pool demand until a supplier's minimum order quantity (MOQ) is reached.
-
-- Frontend: vanilla HTML, CSS and JavaScript in this folder (no build step).
-- Backend: FastAPI, SQLAlchemy and Alembic in `backend/`.
+Group buying: people pool demand until a supplier's minimum order quantity (MOQ) is reached.
+Frontend: HTML, CSS and JavaScript (this folder). Backend: FastAPI in `backend/`.
 
 ## Run locally (Python 3.12+)
 
-Terminal 1, backend:
-
     cd backend
     python -m venv .venv
-    source .venv/bin/activate          # Windows: .venv\Scripts\activate
+    .venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
     pip install -r requirements-dev.txt
-    cp .env.example .env               # set SECRET_KEY (32+ random characters)
-    alembic upgrade head
+    copy .env.example .env            # macOS/Linux: cp .env.example .env   (then fill it in)
+    alembic upgrade head              # creates or updates the tables
     uvicorn main:app --reload --no-access-log
 
-Terminal 2, frontend (from the project root):
+In a second terminal, from the project root: `python -m http.server 5500`, then open
+http://127.0.0.1:5500. API docs: http://127.0.0.1:8000/docs.
 
-    python -m http.server 5500
+## Database (Neon)
 
-Open http://localhost:5500. On port 5500 the frontend uses the local backend automatically.
-On any other port it runs without a server (browse sample pools or use the local demo).
+Use the connection string from Neon's Connect dialog with pooling off (instant job pickup needs a
+direct connection). This is not a Neon "API key". `alembic upgrade head` creates every table.
+Data in an older local SQLite file is not copied.
 
-API docs: http://127.0.0.1:8000/docs. Health check: http://127.0.0.1:8000/health.
+## WhatsApp verification
 
-The default database is SQLite. For PostgreSQL set `DATABASE_URL=postgresql://...` in `.env`.
-If you have an old `bulkpool.db` with tables but no migration history, run
-`alembic stamp 0001_initial` before `alembic upgrade head` (back the file up first).
+1. In Meta for Developers create an app, add WhatsApp, and note the phone number ID.
+2. In WhatsApp Manager create an **Authentication** template with a **Copy code** button and get it approved.
+3. Use a permanent (system user) access token; the dashboard's test token expires within a day.
+4. With Meta's test number you can only message recipients you have added to its allowed list.
 
-## Tests
+Users save a phone number (`+92...` or `03...`) and verify it on the Verification page.
 
-    cd backend && pytest -q
+## Background jobs
 
-To run them on PostgreSQL, set `TEST_DATABASE_URL` to an empty database whose name contains
-`bulkpool`. The tests delete all its rows.
-
-Browser tests need `pip install playwright && playwright install chromium`.
-With `python -m http.server 8765` running in the project root:
-
-    python tests/e2e_demo_mode.py
-    python tests/e2e_guest_and_auth.py
-    python tests/e2e_live_mode_mocked.py
-
-With the backend on a throwaway database and the frontend on port 5500:
-
-    python tests/e2e_live_real_backend.py
+One queue in the database handles milestone alerts (80%, 95%), deadline alerts (48h, 24h, 2h), quote
+alerts, saved-search matches, recurring orders, email digests and cleanup. `BACKGROUND_WORKER=true`
+runs it inside the API; or run `python -m app.worker`; or deploy and set `CRON_SECRET` on the host plus
+the repository secrets `API_URL` and `CRON_SECRET` for `.github/workflows/scheduled-jobs.yml`.
 
 ## Deploy
 
-The frontend deploys from the project root (`.vercelignore` leaves out the backend).
-The backend needs its own Python or Docker host (`backend/Dockerfile`). After deploying it:
+The frontend deploys from the root (`.vercelignore` excludes the backend). Host the backend with
+`backend/Dockerfile`, set `apiBase` in `js/config.js` to its HTTPS URL, and set `CORS_ORIGINS`,
+`FRONTEND_URL` and `PUBLIC_API_URL`. Local file storage is lost on hosts without a persistent disk;
+use S3-compatible storage there. Weekly encrypted backups need the repository secrets
+`DATABASE_URL` and `BACKUP_PASSPHRASE`.
 
-1. Set `apiBase` in `js/config.js` to its HTTPS URL.
-2. Set `CORS_ORIGINS` on the backend to the frontend's URL.
-3. Set `SECRET_KEY` and `DATABASE_URL` on the host.
+## Tests
 
 By default uploaded files are on the server's disk and are lost on hosts without persistent storage.
 Use object storage in production (see File uploads).
@@ -81,7 +72,7 @@ values from `backend/.env.example`. On the bucket (keep it private):
 
 Unfinished uploads are cleared when that user next uploads; a scheduled cleanup belongs to Background Tasks.
 
-## Weekly backups
+## Where the build differs from the technology list
 
 Add the repository secrets `DATABASE_URL` (direct, non-pooled) and `BACKUP_PASSPHRASE`.
 The schedule runs only from the default branch. The backup covers the database, not uploaded files.

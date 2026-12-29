@@ -24,13 +24,18 @@ def pool_status(pool: Pool, total: int) -> str:
     return "Gathering"
 
 
-def pool_out(pool: Pool, db: Session) -> dict:
+def pool_out(pool: Pool, db: Session, viewer_id: int | None = None) -> dict:
     total = (
         db.query(func.coalesce(func.sum(Membership.quantity), 0))
         .filter(Membership.pool_id == pool.id)
         .scalar()
     )
     members = db.query(Membership).filter(Membership.pool_id == pool.id).all()
+    # Exact location is for the owner and members; everyone else sees about a 1 km square.
+    exact = viewer_id is not None and (viewer_id == pool.owner_id or any(m.user_id == viewer_id for m in members))
+    label = pool.location_label if exact else ", ".join(x.strip() for x in pool.location_label.split(",")[-2:])
+    lat = pool.lat if exact or pool.lat is None else round(pool.lat, 2)
+    lng = pool.lng if exact or pool.lng is None else round(pool.lng, 2)
     tiers = db.query(PoolTier).filter(PoolTier.pool_id == pool.id).order_by(PoolTier.min_qty).all()
     attachments = (
         db.query(PoolAttachment).filter(PoolAttachment.pool_id == pool.id).order_by(PoolAttachment.id).all()
@@ -44,10 +49,10 @@ def pool_out(pool: Pool, db: Session) -> dict:
         "qty": total,
         "goal": pool.goal,
         "tiers": [{"minQty": t.min_qty, "unitPrice": t.unit_price} for t in tiers],
-        "locationLabel": pool.location_label,
+        "locationLabel": label,
         "city": pool.city,
-        "lat": pool.lat,
-        "lng": pool.lng,
+        "lat": lat,
+        "lng": lng,
         "deadlineDate": pool.deadline_date,
         "createdAt": int(pool.created_at.timestamp() * 1000),
         "owner": pool.owner.name if pool.owner else "",

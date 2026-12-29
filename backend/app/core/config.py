@@ -45,6 +45,16 @@ def _use_psycopg(url: str) -> str:
     return url
 
 
+def _int_env(name: str, default: int, minimum: int = 1) -> int:
+    try:
+        value = int(os.getenv(name, str(default)).strip())
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be an integer >= {minimum}.") from exc
+    if value < minimum:
+        raise RuntimeError(f"{name} must be an integer >= {minimum}.")
+    return value
+
+
 @dataclass(frozen=True)
 class Settings:
     database_url: str
@@ -77,29 +87,12 @@ def load_settings() -> Settings:
     if len(secret_key) < 32:
         raise RuntimeError("SECRET_KEY must be at least 32 characters long.")
 
-    raw_minutes = os.getenv("ACCESS_TOKEN_MINUTES", "60").strip()
-    try:
-        access_token_minutes = int(raw_minutes)
-    except ValueError as exc:
-        raise RuntimeError("ACCESS_TOKEN_MINUTES must be a positive integer.") from exc
-    if access_token_minutes <= 0:
-        raise RuntimeError("ACCESS_TOKEN_MINUTES must be a positive integer.")
-
     raw_origins = os.getenv("CORS_ORIGINS")
-    if raw_origins is None:
-        origins = DEFAULT_CORS_ORIGINS
-    else:
-        origins = tuple(x.strip() for x in raw_origins.split(",") if x.strip())
-
-    raw_max_mb = os.getenv("MAX_UPLOAD_MB", "20").strip()
-    raw_max_files = os.getenv("MAX_UPLOAD_FILES", "8").strip()
-    try:
-        max_upload_mb = int(raw_max_mb)
-        max_upload_files = int(raw_max_files)
-    except ValueError as exc:
-        raise RuntimeError("MAX_UPLOAD_MB and MAX_UPLOAD_FILES must be positive integers.") from exc
-    if max_upload_mb <= 0 or max_upload_files <= 0:
-        raise RuntimeError("MAX_UPLOAD_MB and MAX_UPLOAD_FILES must be positive integers.")
+    origins = (
+        DEFAULT_CORS_ORIGINS
+        if raw_origins is None
+        else tuple(x.strip() for x in raw_origins.split(",") if x.strip())
+    )
 
     raw_ext = os.getenv("ALLOWED_UPLOAD_EXT")
     allowed_ext = (
@@ -107,9 +100,22 @@ def load_settings() -> Settings:
         if raw_ext is not None
         else DEFAULT_ALLOWED_UPLOAD_EXT
     )
-    upload_dir = Path(os.getenv("UPLOAD_DIR", str(BASE_DIR / "uploads")).strip())
-    if not upload_dir.is_absolute():
-        upload_dir = (BASE_DIR / upload_dir).resolve()
+
+    def _dir_env(name: str, default: Path) -> Path:
+        p = Path(os.getenv(name, str(default)).strip())
+        return p if p.is_absolute() else (BASE_DIR / p).resolve()
+
+    app_env = os.getenv("APP_ENV", "development").strip().lower()
+    email_provider = os.getenv("EMAIL_PROVIDER", "none").strip().lower()
+    if email_provider not in ("none", "local", "resend"):
+        raise RuntimeError("EMAIL_PROVIDER must be 'none', 'local' or 'resend'.")
+    if email_provider == "local" and app_env == "production":
+        raise RuntimeError("EMAIL_PROVIDER=local is not allowed when APP_ENV=production.")
+
+    storage_backend = os.getenv("STORAGE_BACKEND", "local").strip().lower()
+    s3_bucket = os.getenv("S3_BUCKET", "").strip()
+    if storage_backend not in ("local", "s3") or (storage_backend == "s3" and not s3_bucket):
+        raise RuntimeError("STORAGE_BACKEND must be 'local', or 's3' with S3_BUCKET set.")
 
     storage_backend = os.getenv("STORAGE_BACKEND", "local").strip().lower()
     s3_bucket = os.getenv("S3_BUCKET", "").strip()
@@ -126,12 +132,39 @@ def load_settings() -> Settings:
         s3_region=os.getenv("S3_REGION", "us-east-1").strip(),
         database_url=database_url,
         secret_key=secret_key,
-        access_token_minutes=access_token_minutes,
+        access_token_minutes=_int_env("ACCESS_TOKEN_MINUTES", 60),
         cors_origins=origins,
-        upload_dir=upload_dir,
-        max_upload_mb=max_upload_mb,
-        max_upload_files=max_upload_files,
+        upload_dir=_dir_env("UPLOAD_DIR", BASE_DIR / "uploads"),
+        max_upload_mb=_int_env("MAX_UPLOAD_MB", 20),
+        max_upload_files=_int_env("MAX_UPLOAD_FILES", 8),
         allowed_upload_ext=allowed_ext,
+        app_env=app_env,
+        frontend_url=os.getenv("FRONTEND_URL", "http://localhost:5500").strip().rstrip("/"),
+        trust_proxy_headers=os.getenv("TRUST_PROXY_HEADERS", "false").strip().lower() in ("1", "true", "yes"),
+        email_provider=email_provider,
+        resend_api_key=os.getenv("RESEND_API_KEY", "").strip(),
+        email_from=os.getenv("EMAIL_FROM", "").strip(),
+        local_outbox_dir=_dir_env("LOCAL_OUTBOX_DIR", BASE_DIR / ".local_outbox"),
+        whatsapp_access_token=os.getenv("WHATSAPP_ACCESS_TOKEN", "").strip(),
+        whatsapp_phone_number_id=os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip(),
+        whatsapp_template_name=os.getenv("WHATSAPP_TEMPLATE_NAME", "verification_code").strip(),
+        whatsapp_template_language=os.getenv("WHATSAPP_TEMPLATE_LANGUAGE", "en_US").strip(),
+        whatsapp_api_version=os.getenv("WHATSAPP_API_VERSION", "v25.0").strip(),
+        login_max_failures=_int_env("LOGIN_MAX_FAILURES", 5),
+        login_lockout_minutes=_int_env("LOGIN_LOCKOUT_MINUTES", 15),
+        login_max_per_email_per_minute=_int_env("LOGIN_MAX_PER_EMAIL_PER_MINUTE", 8),
+        login_max_per_ip_per_minute=_int_env("LOGIN_MAX_PER_IP_PER_MINUTE", 30),
+        signup_max_per_ip_per_hour=_int_env("SIGNUP_MAX_PER_IP_PER_HOUR", 10),
+        otp_request_max_per_email_per_hour=_int_env("OTP_REQUEST_MAX_PER_EMAIL_PER_HOUR", 5),
+        otp_request_max_per_ip_per_hour=_int_env("OTP_REQUEST_MAX_PER_IP_PER_HOUR", 20),
+        otp_verify_max_per_email_per_15m=_int_env("OTP_VERIFY_MAX_PER_EMAIL_PER_15M", 8),
+        reset_max_per_email_per_hour=_int_env("RESET_MAX_PER_EMAIL_PER_HOUR", 5),
+        reset_max_per_ip_per_hour=_int_env("RESET_MAX_PER_IP_PER_HOUR", 20),
+        otp_ttl_minutes=_int_env("OTP_TTL_MINUTES", 10),
+        reset_ttl_minutes=_int_env("RESET_TTL_MINUTES", 30),
+        otp_max_attempts=_int_env("OTP_MAX_ATTEMPTS", 5),
+        realtime_poll_seconds=float(os.getenv("REALTIME_POLL_SECONDS", "0.5").strip()),
+        realtime_heartbeat_seconds=_int_env("REALTIME_HEARTBEAT_SECONDS", 30),
     )
 
 

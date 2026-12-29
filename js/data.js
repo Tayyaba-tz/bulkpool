@@ -132,13 +132,19 @@
 
   D.refresh = async function () {
     if (!live()) return;
-    const [me, pools, orders, convs] = await Promise.all([api.request('GET', '/me'), api.request('GET', '/pools'), api.request('GET', '/orders'), api.request('GET', '/conversations')]);
+    const [me, pools, orders, convs, notes] = await Promise.all([api.request('GET', '/me'), api.request('GET', '/pools'), api.request('GET', '/orders'), api.request('GET', '/conversations'), api.request('GET', '/notifications').catch(() => ({ items: [] }))]);
+    setServerNotes(notes.items || []);
     S.profile = { ...defaultProfile(), ...me, id: String(me.id), avatar: me.avatar || '' }; S.settings = { ...defaultSettings(), ...(me.settings || {}) };
     S.pools = (pools.items || pools).map(normalizePool); S.memberships = (orders.items || orders).map((o) => ({ poolId: o.poolId, qty: o.quantity ?? o.qty, ref: o.ref, note: o.note || '', joinedAt: typeof o.joinedAt === 'number' ? o.joinedAt : o.joinedAt ? Date.parse(o.joinedAt) : NOW() }));
-    S.conversations = (convs.items || convs).map((c) => ({ id: String(c.id), name: c.name, sub: c.subtitle || '', initials: c.initials || U.initials(c.name), role: c.role || 'buyer', poolId: c.poolId, kind: c.kind || 'direct' }));
+    S.conversations = (convs.items || convs).map(toConversation);
     S.convMeta = {}; (convs.items || convs).forEach((c) => { S.convMeta[String(c.id)] = { unread: c.unread || 0, muted: !!c.muted, archived: !!c.archived }; });
     BP.emit('change');
   };
+  function setServerNotes(items) {
+    S.serverNotes = items; // ones read on another device count as read here
+    S.notifRead = [...new Set([...S.notifRead, ...items.filter((n) => n.read).map((n) => `srv:${n.id}`)])];
+  }
+  function toConversation(c) { return { id: String(c.id), name: c.name, sub: c.subtitle || '', initials: c.initials || U.initials(c.name), role: c.role || 'buyer', poolId: c.poolId, kind: c.kind || 'direct', preview: c.lastMessage || '' }; }
   function normalizePool(p) { return { members: 0, participants: [], log: [], tiers: [], art: ART[p.cat] || 'art-paper', symbol: (p.name || '').slice(0, 3).toUpperCase(), ...p, qty: p.qty ?? p.demand ?? 0, goal: p.goal ?? p.moq ?? 0 }; }
 
   /* ---------- selectors ---------- */
@@ -187,12 +193,14 @@
   sel.counts = () => ({ orders: S.memberships.length, unread: sel.unreadTotal(), notifications: sel.notifications().filter((n) => !S.notifRead.includes(n.id)).length });
   sel.notifications = () => {
     const out = [], st = S.settings || defaultSettings();
+    /* Signed in, MOQ-reached and deadline notices come from the server, so they are not repeated here. */
+    if (live()) (S.serverNotes || []).forEach((n) => out.push({ id: `srv:${n.id}`, icon: n.kind === 'alert' ? 'trend' : n.kind === 'met' ? 'box' : 'clock', title: n.title, detail: n.body, href: n.poolId ? `#order?id=${n.poolId}` : '#home' }));
     sel.orders().forEach((o) => {
       const p = o.pool, left = U.daysLeft(p.deadlineDate);
       if (st.milestones) {
-        if (p.qty >= p.goal) out.push({ id: `met:${p.id}`, icon: 'box', title: `${p.name} reached its MOQ`, detail: 'Review the next step with your pool', href: `#order?id=${p.id}` });
-        else if (sel.pct(p) >= 80) out.push({ id: `near:${p.id}:${p.qty}`, icon: 'trend', title: `${p.name} is close to MOQ`, detail: `${sel.remaining(p)} units left`, href: `#order?id=${p.id}` });
-        if (p.qty < p.goal && left != null && left >= 0 && left <= 2) out.push({ id: `due:${p.id}:${p.deadlineDate}`, icon: 'clock', title: `${p.name} ends ${left === 0 ? 'today' : `in ${left} day${left === 1 ? '' : 's'}`}`, detail: `${sel.remaining(p)} units still needed`, href: `#order?id=${p.id}` });
+        if (p.qty >= p.goal && !live()) out.push({ id: `met:${p.id}`, icon: 'box', title: `${p.name} reached its MOQ`, detail: 'Review the next step with your pool', href: `#order?id=${p.id}` });
+        else if (p.qty < p.goal && sel.pct(p) >= 80) out.push({ id: `near:${p.id}:${p.qty}`, icon: 'trend', title: `${p.name} is close to MOQ`, detail: `${sel.remaining(p)} units left`, href: `#order?id=${p.id}` });
+        if (!live() && p.qty < p.goal && left != null && left >= 0 && left <= 2) out.push({ id: `due:${p.id}:${p.deadlineDate}`, icon: 'clock', title: `${p.name} ends ${left === 0 ? 'today' : `in ${left} day${left === 1 ? '' : 's'}`}`, detail: `${sel.remaining(p)} units still needed`, href: `#order?id=${p.id}` });
       }
     });
     S.conversations.forEach((c) => {
@@ -303,10 +311,91 @@
     return c.id;
   };
   D.organizerConversation = (p) => D.ensureConversation({ id: `org:${p.id}`, name: p.owner, sub: `Organizer · ${p.name}`, initials: U.initials(p.owner), role: 'seller', poolId: p.id, kind: 'direct' });
+  const apiTime = (v) => Date.parse(/(Z|[+-]\d\d:?\d\d)$/.test(v || '') ? v : `${v}Z`) || NOW();
+  const fromApi = (m) => ({ id: String(m.id), text: m.text, mine: !!m.mine, at: apiTime(m.createdAt || m.at), state: 'sent' });
+  const chatChanged = (id) => { BP.emit('chat', id); BP.emit('change'); };
+  D.receiveMessage = (convId, data) => {
+    const list = (S.chats[convId] = S.chats[convId] || []), m = fromApi(data);
+    if (list.some((x) => x.id === m.id)) return;
+    const pending = m.mine && list.find((x) => x.state === 'sending' && x.text === m.text);
+    if (pending) Object.assign(pending, m); else list.push(m);
+    chatChanged(convId);
+  };
+  D.syncMessages = async (id) => {
+    if (!live()) return;
+    const res = await api.request('GET', `/conversations/${encodeURIComponent(id)}/messages`);
+    const before = S.chats[id] || [], server = (res.items || res).map(fromApi);
+    // Keep messages still on their way or failed: the server does not have them.
+    const next = server.concat(before.filter((m) => m.state !== 'sent' && !server.some((x) => x.id === m.id)));
+    const sig = (l) => l.map((m) => `${m.id}:${m.state}`).join();
+    const same = before.__loaded && sig(before) === sig(next);
+    next.__loaded = true; S.chats[id] = next;
+    if (!same) chatChanged(id);
+  };
+  D.syncConversations = async () => {
+    if (!live()) return;
+    const res = await api.request('GET', '/conversations');
+    if (!live()) return;
+    const items = res.items || res, before = JSON.stringify([S.conversations, S.convMeta]), stale = [];
+    const open = BP.live && BP.live.active();
+    const list = items.map((c) => {
+      const id = String(c.id), meta = S.convMeta[id] || {}, unread = c.unread || 0;
+      S.convMeta[id] = { ...meta, unread, deleted: meta.deleted && !unread };
+      const chat = S.chats[id], last = chat && chat.__loaded && chat.filter((m) => m.state === 'sent').pop();
+      if (chat && chat.__loaded && (c.lastMessage || '') !== ((last && last.text) || '')) stale.push(id);
+      return toConversation(c);
+    });
+    // Chats opened here that the server has not created yet stay in the list.
+    S.conversations = list.concat(S.conversations.filter((c) => !list.some((x) => x.id === c.id)));
+    if (open && sel.unread(open)) await D.setConvMeta(open, { unread: 0 });
+    if (before !== JSON.stringify([S.conversations, S.convMeta])) BP.emit('change');
+    for (const id of stale) await D.syncMessages(id);
+  };
+  /* Reminders and alert matches are produced by the server's background jobs. */
+  D.syncNotifications = async () => {
+    if (!live()) return;
+    const res = await api.request('GET', '/notifications');
+    if (!live()) return;
+    const items = res.items || [];
+    if (JSON.stringify(items) !== JSON.stringify(S.serverNotes)) { setServerNotes(items); BP.emit('change'); }
+  };
+  /* "Saved alerts" are the server's saved searches. */
+  D.alerts = async () => { const r = await api.request('GET', '/saved-searches'); return (r.items || r).map((a) => ({ id: a.id, keyword: a.keywords, category: a.category, city: a.city })); };
+  D.addAlert = (a) => api.request('POST', '/saved-searches', { name: (a.keyword || a.category || a.city).slice(0, 100).padEnd(2, ' '), keywords: a.keyword, category: a.category || null, city: a.city || null, minScore: 30 });
+  D.removeAlert = (id) => api.request('DELETE', `/saved-searches/${encodeURIComponent(id)}`);
+  D.magicLink = async (email) => { if (!server()) throw new NotConnectedError('Sending a sign-in link'); return api.request('POST', '/auth/magic-link', { email }, { noAuthRedirect: true }); };
+  D.magicVerify = async (token) => { if (!server()) throw new NotConnectedError('Signing in'); await setSession(await api.request('POST', '/auth/magic-link/verify', { token }, { noAuthRedirect: true })); };
+  /* Swap the session token shortly before it expires. */
+  D.refreshSession = async () => {
+    if (!live() || !S.session) return;
+    let exp; try { exp = JSON.parse(atob(S.session.token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000; } catch { return; }
+    if (exp - Date.now() > 10 * 60 * 1000) return;
+    const stored = U.read(K('session'), null); // another tab may have refreshed already
+    if (stored && stored.token !== S.session.token) { S.session = stored; return; }
+    const res = await api.request('POST', '/auth/refresh');
+    S.session = { ...S.session, token: res.token }; U.write(K('session'), S.session);
+  };
+  /* Shrink big photos in the browser to save data; the server checks them again. */
+  async function compressImage(file) {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 600 * 1024 || !window.createImageBitmap) return file;
+    try {
+      const img = await createImageBitmap(file, { imageOrientation: 'from-image' }), k = Math.min(1, 2048 / Math.max(img.width, img.height));
+      const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const type = file.type === 'image/png' ? 'image/webp' : file.type;
+      const blob = await new Promise((done) => c.toBlob(done, type, 0.85));
+      if (!blob || blob.type !== type || blob.size >= file.size) return file;
+      return new File([blob], file.type === 'image/png' ? file.name.replace(/\.png$/i, '.webp') : file.name, { type });
+    } catch { return file; }
+  }
+  D.changePassword = async (currentPassword, newPassword) => {
+    if (!live()) throw new NotConnectedError('Changing your password');
+    await api.request('POST', '/me/password', { currentPassword, newPassword });
+  };
   D.loadMessages = async (id) => {
     if (!live() || (S.chats[id] && S.chats[id].__loaded)) return;
     const res = await api.request('GET', `/conversations/${encodeURIComponent(id)}/messages`);
-    S.chats[id] = (res.items || res).map((m) => ({ id: String(m.id), text: m.text, mine: !!m.mine, at: Date.parse(m.createdAt || m.at) || NOW(), state: 'sent' })); S.chats[id].__loaded = true; BP.emit('change');
+    S.chats[id] = (res.items || res).map(fromApi); S.chats[id].__loaded = true; BP.emit('change');
   };
   D.sendMessage = async (convId, text) => {
     if (S.mode === 'guest') throw authRequired('send messages');
@@ -314,7 +403,7 @@
     const msg = { id: U.uid('m'), text: t, mine: true, at: NOW(), state: live() ? 'sending' : 'local' };
     S.chats[convId] = S.chats[convId] || []; S.chats[convId].push(msg); BP.emit('change');
     if (live()) {
-      try { const res = await api.request('POST', `/conversations/${encodeURIComponent(convId)}/messages`, { text: t }); msg.state = 'sent'; if (res && res.id) msg.id = String(res.id); }
+      try { const res = await api.request('POST', `/conversations/${encodeURIComponent(convId)}/messages`, { text: t }); msg.state = 'sent'; if (res && res.id) { msg.id = String(res.id); const loaded = S.chats[convId].__loaded; S.chats[convId] = S.chats[convId].filter((x) => x === msg || x.id !== msg.id); S.chats[convId].__loaded = loaded; } }
       catch (e) { msg.state = 'failed'; BP.emit('change'); throw e; }
     }
     changed(['chats']); return msg;
@@ -330,7 +419,9 @@
     changed(['convMeta']);
   };
   D.deleteConversation = (id) => { D.setConvMeta(id, { deleted: true, unread: 0 }); };
-  D.markNotifRead = (ids) => { S.notifRead = [...new Set([...S.notifRead, ...ids])]; persist(['notifRead']); BP.emit('change'); };
+  D.markNotifRead = (ids) => {
+    if (live() && ids.some((id) => id.startsWith('srv:') && !S.notifRead.includes(id))) api.request('POST', '/notifications/read').catch(() => {});
+    S.notifRead = [...new Set([...S.notifRead, ...ids])]; persist(['notifRead']); BP.emit('change'); };
   D.setLocation = (loc) => { S.location = { label: loc.label, short: loc.short || String(loc.label).split(',')[0], lat: loc.lat, lng: loc.lng }; persist(['location']); BP.emit('location'); BP.emit('change'); };
 
   D.saveProfile = async (patch) => {
@@ -362,6 +453,12 @@
   D.requestOtp = async (email) => { if (!server()) throw new NotConnectedError('Sending a one-time code'); return api.request('POST', '/auth/otp/request', { email }, { noAuthRedirect: true }); };
   D.verifyOtp = async (email, code) => { if (!server()) throw new NotConnectedError('Checking a one-time code'); await setSession(await api.request('POST', '/auth/otp/verify', { email, code }, { noAuthRedirect: true })); };
   D.requestReset = async (email) => { if (!server()) throw new NotConnectedError('Password reset'); return api.request('POST', '/auth/password/reset', { email }, { noAuthRedirect: true }); };
+  /* The server revokes every session on success, so a signed-in browser is signed out too. */
+  D.confirmReset = async (token, newPassword) => {
+    if (!server()) throw new NotConnectedError('Password reset');
+    await api.request('POST', '/auth/password/reset/confirm', { token, newPassword }, { noAuthRedirect: true });
+    if (S.mode === 'member') await D.logout();
+  };
   /* The local demo: a self-contained sandbox with sample data. It never talks to the server. */
   D.startDemo = () => { S.session = { demo: true }; U.write(K('session'), S.session); syncMode(); loadDemo(); BP.emit('session'); BP.emit('change'); };
   const toGuest = async () => { S.session = null; U.remove(K('session')); syncMode(); await loadGuest(); BP.emit('session'); BP.emit('change'); };

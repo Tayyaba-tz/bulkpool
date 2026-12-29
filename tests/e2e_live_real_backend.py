@@ -1,12 +1,13 @@
 """Browser test of the real frontend against the real API.
-Start both first: backend on :8000 (fresh database) and `python -m http.server 5500` in the project root."""
-import json, sys, time
+Start both first: backend on :8000 (fresh database, EMAIL_PROVIDER=local) and `python -m http.server 5500` in the project root."""
+import json, os, pathlib, re, sys, time
 from playwright.sync_api import sync_playwright
 
 BASE = 'http://localhost:5500/index.html'
 RUN = str(int(time.time()))
 NOMINATIM = json.dumps([{"display_name": "Gulberg, Lahore, Pakistan", "lat": "31.52", "lon": "74.35"}])
 bad, errors, server_errors = [], [], []
+OUTBOX = os.environ.get('LOCAL_OUTBOX_DIR', 'backend/.local_outbox')
 
 def ok(name, cond, extra=''):
     print(('PASS ' if cond else 'FAIL ') + name + ('' if cond else f' | {extra}'))
@@ -22,11 +23,11 @@ def route(r):
     return r.abort()
 
 def new_user(browser, name, email):
-    ctx = browser.new_context(viewport={'width': 1440, 'height': 900}, service_workers='block')
+    ctx = browser.new_context(viewport={'width': 1440, 'height': 900}, service_workers='block', timezone_id='Asia/Karachi')
     pg = ctx.new_page()
     pg.route('**/*', route)
     pg.on('pageerror', lambda e: errors.append(str(e)))
-    pg.on('response', lambda r: r.status >= 500 and server_errors.append(r.url))
+    pg.on('response', lambda r: r.status >= 500 and not (r.status == 503 and '/map/' in r.url) and server_errors.append(r.url))  # 503: map provider unreachable
     pg.goto(BASE + '#signup')
     pg.fill('#a-name', name); pg.fill('#a-email', email); pg.fill('#a-pass', 'StrongPass123!')
     pg.check('#a-terms'); pg.click('#auth-form [type=submit]')
@@ -80,6 +81,61 @@ with sync_playwright() as p:
     ok('settings persist', buyer.evaluate("BP.state.settings.milestones") is False)
     status = buyer.evaluate(f"BP.data.submitDispute({{poolId:'{pid}',type:'Other problem',description:'This is a long enough test report.'}}).then(t => t.status)")
     ok('dispute submits', status == 'Submitted', status)
+    # saved alert, then another user posts a matching pool; jobs run inside the API
+    buyer.goto(BASE + '#settings'); buyer.wait_for_selector('#alert-form')
+    buyer.fill('#al-key', f'kettle{RUN}'); buyer.click('#alert-form [type=submit]'); buyer.wait_for_selector('#alert-list li')
+    ok('alert is saved', f'kettle{RUN}' in buyer.inner_text('#alert-list'))
+    owner.evaluate(f"""(() => {{ const fd = new FormData(); fd.append('data', JSON.stringify({{name:'Kettle{RUN} bulk order', subtitle:'', description:'Electric kettles', cat:'Home & Living', goal:20, qty:1, deadlineDate:'2099-12-31', locationLabel:'Gulberg', city:'Lahore', tiers:[]}})); return BP.api.request('POST','/pools',fd); }})()""")
+    buyer.wait_for_function(f"BP.sel.notifications().some(n => n.title.includes('Kettle{RUN}'))", timeout=45000)
+    ok('matching pool raises a notification', True)
+    buyer.click('.notification-button'); buyer.wait_for_selector('.notification-list'); buyer.click('#mark-read'); buyer.wait_for_timeout(800)
+    read = buyer.evaluate("BP.api.request('GET','/notifications').then(r => r.items.every(n => n.read))")
+    ok('read state is kept on the server', read)
+    buyer.goto(BASE + '#settings'); buyer.wait_for_selector('#alert-list li'); buyer.click('[data-alert]'); buyer.wait_for_selector('#alert-list li', state='detached')
+    ok('alert is deleted', True)
+    buyer.goto(BASE + '#settings'); buyer.wait_for_selector('#f-channels')
+    buyer.uncheck('#c-email'); buyer.click('[data-f=channels]'); buyer.wait_for_timeout(800); buyer.reload(); buyer.wait_for_selector('#f-channels')
+    ok('notification channels persist', not buyer.is_checked('#c-email'))
+    # quotes, sharing, report, savings, export, map area, magic link
+    owner.goto(BASE + f'#order?id={pid}'); owner.wait_for_selector('#f-quotes summary'); owner.click('#f-quotes summary')
+    for field, value in {'#q-name': 'Acme Supply', '#q-moq': '5', '#q-price': '8', '#q-alone': '12'}.items():
+        owner.fill(field, value)
+    owner.click('#quote-form [type=submit]'); owner.wait_for_selector('#f-quotes table')
+    ok('supplier quote is compared', 'Acme Supply' in owner.inner_text('#f-quotes table'))
+    link = owner.evaluate(f"BP.api.request('POST','/pools/{pid}/share').then(r => r.url)")
+    ok('share link and buttons', f'id={pid}&ref=' in link and owner.locator('[data-f=whatsapp]').count() == 1)
+    buyer.goto(BASE + f'#order?id={pid}'); buyer.wait_for_selector('#f-report'); buyer.click('[data-f=report]'); buyer.wait_for_timeout(700)
+    ok('report is sent without errors', 'moderator' in buyer.inner_text('body'))
+    buyer.goto(BASE + '#profile'); buyer.wait_for_selector('#f-savings')
+    ok('savings show on profile', '24' in buyer.inner_text('#f-savings'), buyer.inner_text('#f-savings'))
+    with buyer.expect_download() as data:
+        buyer.click('[data-f=export]')
+    ok('data export downloads', 'profile' in json.loads(open(data.value.path()).read()))
+    buyer.goto(BASE + '#map'); buyer.wait_for_selector('#f-area'); buyer.wait_for_timeout(1500)
+    buyer.fill('#area-name', 'Near campus'); buyer.click('[data-f=save]'); buyer.wait_for_timeout(800)
+    ok('map area saved', buyer.evaluate("BP.api.request('GET','/me/areas').then(r => (r.items || r).length)") == 1)
+    magic = b.new_context(service_workers='block').new_page(); magic.route('**/*', route); magic.on('pageerror', lambda e: errors.append(str(e)))
+    magic.goto(BASE + '#login'); magic.fill('#a-email', f'buyer{RUN}@example.com'); magic.click('.magic-btn'); magic.wait_for_timeout(1500)
+    token = next((m.group(1) for p in pathlib.Path(OUTBOX).rglob('*') if p.is_file() for m in [re.search(r'#magic\?token=([\w\-%]+)', p.read_text())] if m), None)
+    magic.goto(BASE + f'#magic?token={token}'); magic.wait_for_selector('.dashboard-hero')
+    ok('magic link signs in', magic.evaluate("BP.data.mode()") == 'member')
+    # password reset through the emailed link (local development outbox)
+    mail = f'buyer{RUN}@example.com'
+    reset = b.new_context(service_workers='block').new_page(); reset.route('**/*', route)
+    reset.goto(BASE + '#forgot'); reset.fill('#a-email', mail); reset.click('#auth-form [type=submit]'); reset.wait_for_timeout(1500)
+    sent = [p.read_text() for p in pathlib.Path(OUTBOX).rglob('*') if p.is_file()]
+    token = next((m.group(1) for text in sent if mail in text for m in [re.search(r'#reset-password\?token=([\w\-%]+)', text)] if m), None)
+    ok('reset email written to the outbox', token)
+    reset.goto(BASE + f'#reset-password?token={token}'); reset.wait_for_selector('#a-again')
+    reset.fill('#a-pass', 'BrandNewPass456!'); reset.fill('#a-again', 'BrandNewPass456!'); reset.click('#auth-form [type=submit]')
+    reset.wait_for_url('**#login')
+    reset.fill('#a-email', mail); reset.fill('#a-pass', 'BrandNewPass456!'); reset.click('#auth-form [type=submit]')
+    reset.wait_for_url('**#home'); reset.wait_for_selector('.dashboard-hero')
+    ok('log in with the new password', reset.evaluate("BP.data.mode()") == 'member')
+    buyer.reload(); buyer.wait_for_function("window.BP && BP.state.ready")
+    ok('old session is signed out after the reset', buyer.evaluate("BP.data.mode()") == 'guest')
+    buyer.goto(BASE + '#login'); buyer.fill('#a-email', mail); buyer.fill('#a-pass', 'BrandNewPass456!'); buyer.click('#auth-form [type=submit]')
+    buyer.wait_for_url('**#home'); buyer.wait_for_selector('.dashboard-hero')
     buyer.evaluate("BP.data.logout()"); buyer.wait_for_function("BP.data.mode() === 'guest'")
     ok('logout returns to guest, pools still public', buyer.evaluate("BP.state.pools.length") >= 1)
     ok('no page errors', not errors, errors)

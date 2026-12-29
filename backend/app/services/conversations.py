@@ -310,3 +310,4 @@ def create_conversation(db: Session, data: ConversationIn, user: User) -> dict:
         _add_members(db, convo.id, ids)
     db.commit()
     return {"id": str(convo.id), "kind": convo.kind, "poolId": convo.pool_id, "title": convo.title}
+

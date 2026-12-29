@@ -124,5 +124,6 @@
     if (fly && st.map && p.lat != null) st.map.flyTo({ center: [p.lng, p.lat], zoom: Math.max(st.map.getZoom(), 15) });
   }
   function destroy() { if (st && st.map) { st.markers.forEach((m) => m.remove()); st.map.remove(); } st = null; }
+  BP.maps.current = () => st && st.map;
   BP.registerPage('map', { render, mount, destroy });
 })();

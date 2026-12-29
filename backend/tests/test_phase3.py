@@ -14,7 +14,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from app.database import SessionLocal
 from app.main import app
-from app.models import Conversation, Membership, Quote, QuoteTier, SupportDispute
+from app.models import Membership, Quote, QuoteTier, SupportDispute
 
 from .test_pool_contract import frontend_fields, multipart
 

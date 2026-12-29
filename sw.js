@@ -1,7 +1,7 @@
 /* BulkPool service worker: caches the app shell for offline use. Never caches API calls or map tiles. */
 const VERSION = 'bp-shell-v8';
 const SHELL = ['./', 'index.html', 'offline.html', 'styles.css', 'css/extra.css', 'css/fonts.css', 'manifest.webmanifest', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css',
-  'js/config.js', 'js/utils.js', 'js/data.js', 'js/components.js', 'js/geo.js', 'js/layout.js', 'js/main.js',
+  'js/config.js', 'js/utils.js', 'js/data.js', 'js/live.js', 'js/features.js', 'js/components.js', 'js/geo.js', 'js/layout.js', 'js/main.js',
   'js/pages/overview.js', 'js/pages/map.js', 'js/pages/pool.js', 'js/pages/post.js', 'js/pages/messages.js', 'js/pages/account.js', 'js/pages/static.js', 'js/pages/auth.js',
   'fonts/space-grotesk-latin-400-normal.woff2', 'fonts/space-grotesk-latin-500-normal.woff2', 'fonts/space-grotesk-latin-600-normal.woff2', 'fonts/space-grotesk-latin-700-normal.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon.svg'];
