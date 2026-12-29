@@ -84,6 +84,8 @@
   };
 
   /* ---------- maps ---------- */
+  /* MapLibre loads lazily (see index.html loader); ensure() fetches it on first map use. */
+  M.ensure = async () => { if (window.BP_loadMaplibre) await window.BP_loadMaplibre(); return !!window.maplibregl; };
   M.supported = () => { try { const c = document.createElement('canvas'); return !!window.maplibregl && !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } };
   M.fallbackStyle = () => ({ version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#e4eae5' } }] });
   M.stateOf = (p) => (p.qty >= p.goal ? 'met' : p.qty / (p.goal || 1) >= 0.8 ? 'near' : 'open');
@@ -114,7 +116,9 @@
     return b;
   };
   /* Small non-interactive map used on Overview. */
-  M.mini = (el, pools, center) => {
+  M.mini = async (el, pools, center) => {
+    try { await M.ensure(); } catch { /* fall through to fallback */ }
+    if (!el.isConnected) return null;
     if (!M.supported()) { el.innerHTML = `<div class="map-fallback">Map preview unavailable in this browser.</div>`; return null; }
     const map = M.create(el, { center, zoom: 9, interactive: false });
     map.onStyle(() => {
@@ -127,7 +131,9 @@
     return map;
   };
   /* Click-to-place location picker used on Post a request. */
-  M.picker = (el, { center, point, onPick }) => {
+  M.picker = async (el, { center, point, onPick }) => {
+    try { await M.ensure(); } catch { /* fall through to fallback */ }
+    if (!el.isConnected) return null;
     if (!M.supported()) { el.innerHTML = `<div class="map-fallback">The map is unavailable in this browser. Use the address search above to choose a location.</div>`; return null; }
     const map = M.create(el, { center: point || center, zoom: point ? 14 : 11 });
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');

@@ -116,6 +116,10 @@ body[data-mode="member"] .auth-buttons{min-width:0}
 .footer{display:none}
 @media (max-width:900px){.sidebar{transform:translateX(-105%);transition:transform .25s}.sidebar.open{transform:none}.main-column{margin-left:0}.topbar{padding:0 16px;height:58px;flex-basis:58px}.mobile-menu{display:inline-flex}.view{padding:18px 14px 28px}.metrics-row{grid-template-columns:repeat(2,1fr)}.hero-art{display:none}.hero-copy h1{font-size:27px}.mobile-nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom));justify-content:space-around}.mobile-nav a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10.5px;color:#5b6863;min-width:52px;padding:4px 2px}.mobile-nav svg{width:19px;height:19px}}
 </style>
+    <script>/* MapLibre (~800KB) loads lazily after first paint — or immediately when a map page needs it — so it never delays LCP. */
+window.BP_loadMaplibre=function(){if(window.maplibregl)return Promise.resolve();if(window.__bpMapPromise)return window.__bpMapPromise;window.__bpMapPromise=new Promise(function(res,rej){var sc=document.createElement('script');sc.src='vendor/maplibre-gl.js';sc.onload=function(){res();};sc.onerror=function(){window.__bpMapPromise=null;rej(new Error('Map library failed to load'));};document.head.appendChild(sc);});return window.__bpMapPromise;};
+window.addEventListener('load',function(){setTimeout(function(){window.BP_loadMaplibre().catch(function(){});},1200);});
+</script>
     <link rel="preload" href="css/fonts.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
     <link rel="preload" href="vendor/maplibre-gl.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
     <link rel="preload" href="styles.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
@@ -237,8 +241,7 @@ body[data-mode="member"] .auth-buttons{min-width:0}
             browser.
         </p>
     </noscript>
-    <script src="vendor/maplibre-gl.js" defer></script>
-    <script src="js/config.js" defer></script>
+        <script src="js/config.js" defer></script>
     <script src="js/utils.js" defer></script>
     <script src="js/data.js" defer></script>
     <script src="js/live.js" defer></script>

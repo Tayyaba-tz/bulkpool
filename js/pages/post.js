@@ -39,10 +39,10 @@
     const markDirty = () => { st.dirty = true; window.onbeforeunload = () => ''; };
     const paintSummary = () => { summary.innerHTML = st.loc ? `${icon('pin')} <strong>${esc(st.loc.label)}</strong><small>${st.loc.lat.toFixed(4)}, ${st.loc.lng.toFixed(4)}</small>` : 'No location chosen yet. Search above or click the map.'; };
     paintSummary();
-    st.map = BP.maps.picker($('#picker', v), { center: S.location, point: st.loc, onPick: async (pt) => {
+    BP.maps.picker($('#picker', v), { center: S.location, point: st.loc, onPick: async (pt) => {
       markDirty(); ui.clearError(f.loc); st.loc = { label: `Pinned location (${pt.lat.toFixed(4)}, ${pt.lng.toFixed(4)})`, lat: pt.lat, lng: pt.lng }; paintSummary(); f.loc.value = st.loc.label;
       const label = await BP.geo.reverse(pt.lat, pt.lng); if (label && st.loc && st.loc.lat === pt.lat) { st.loc.label = label; f.loc.value = label; paintSummary(); }
-    } });
+    } }).then((m) => { st.map = m; }).catch(() => { st.map = null; });
     const g = BP.geo.attach({ input: f.loc, list: $('#p-loc-list', v), status: $('#p-loc-status', v), onSelect: (it) => { markDirty(); ui.clearError(f.loc); st.loc = { label: it.label, lat: it.lat, lng: it.lng }; paintSummary(); if (st.map) st.map.setPoint(it.lat, it.lng, 14); } });
     const go = $('#loc-go', v); if (go) go.onclick = () => g.run();
     f.loc.addEventListener('input', () => { if (st.loc && f.loc.value !== st.loc.label) { st.loc = null; paintSummary(); } });

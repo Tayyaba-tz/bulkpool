@@ -18,9 +18,11 @@
 <p class="sr-only" id="params" data-pool="${esc(params.get('pool') || '')}"></p>`;
   }
 
-  function mount(v, { params }) {
+  async function mount(v, { params }) {
     st = { map: null, markers: new Map(), selected: params.get('pool') || null, radius: 0, heat: false, pin: null, view: v };
     const el = $('#map-el', v);
+    try { await M.ensure(); } catch { /* fallback below */ }
+    if (!el.isConnected) return;
     if (!M.supported()) { el.innerHTML = `<div class="map-fallback big">${ui.emptyBlock({ icon: 'map', title: 'The interactive map is not available', text: 'Your browser blocked WebGL. The list on the right still shows every pool.' })}</div>`; renderList(v, S.pools); return; }
     const notice = $('#map-notice', v);
     const map = (st.map = M.create(el, { center: S.location, zoom: 11, onBasemapError: () => { notice.hidden = false; }, onTileError: () => { notice.hidden = false; } }));

@@ -114,19 +114,48 @@
       S.pools = seedPools().map((p) => (p.ownerId === 'me' ? { ...p, owner: 'Noor H.', ownerId: 'u-noor', members: 6 } : p)); applySeedDeadlines();
     }
   }
+  /* Instant first paint (LCP): show cached pools — or the bundled samples for guests — right away,
+     then replace them with fresh server data in the background and re-render the current page. */
+  const POOL_CACHE_KEY = 'bp:poolCache';
+  function guestSeedPools() { return seedPools().map((p) => (p.ownerId === 'me' ? { ...p, owner: 'Noor H.', ownerId: 'u-noor', members: 6 } : p)); }
+  function primeInstantPools() {
+    const cached = U.read(POOL_CACHE_KEY);
+    if (Array.isArray(cached) && cached.length) { S.pools = cached; applySeedDeadlines(); return; }
+    S.pools = guestSeedPools(); applySeedDeadlines();
+  }
+  async function refreshGuestPools() {
+    if (!server() || S.mode !== 'guest') return;
+    try {
+      const r = await api.request('GET', '/pools', undefined, { noAuthRedirect: true });
+      const fresh = (r.items || r).map(normalizePool);
+      S.pools = fresh; U.write(POOL_CACHE_KEY, fresh); S.loadError = null;
+      BP.emit('change');
+    } catch (e) { S.loadError = e; }
+  }
   BP.data = {};
   const D = BP.data;
 
   D.mode = () => S.mode;
   D.canAct = () => S.mode !== 'guest';
+  /* True once real (non-sample) data is available; protected pages wait for this in the router. */
+  D.ready = () => !!S.ready;
   D.init = async function () {
     S.location = U.read(K('location')) || { ...CFG.defaultLocation };
     S.session = U.read(K('session')); U.remove(K('loggedOut'));
     if (S.session && S.session.token && !server()) S.session = null;       /* a saved token is useless without a server */
     syncMode();
-    if (S.mode === 'demo') loadDemo();
-    else if (S.mode === 'member') { S.notifRead = U.read(K('notifRead')) || []; try { await D.refresh(); } catch (e) { S.loadError = e; if (!S.session) { syncMode(); await loadGuest(); } } }
-    else await loadGuest();
+    if (S.mode === 'demo') { loadDemo(); S.ready = true; }
+    else if (S.mode === 'member') {
+      S.notifRead = U.read(K('notifRead')) || [];
+      primeInstantPools();
+      S.ready = true;
+      D.refresh().catch((e) => { S.loadError = e; if (!S.session) { syncMode(); S.ready = false; loadGuest().then(() => { S.ready = true; BP.emit('change'); }); } });
+    } else {
+      S.profile = null; S.settings = defaultSettings(); S.memberships = []; S.conversations = []; S.chats = {}; S.convMeta = {}; S.disputes = []; S.notifRead = []; S.loadError = null;
+      primeInstantPools();
+      S.ready = true;
+      if (server()) refreshGuestPools();
+    }
     S.ready = true;
   };
 
@@ -138,6 +167,7 @@
     S.pools = (pools.items || pools).map(normalizePool); S.memberships = (orders.items || orders).map((o) => ({ poolId: o.poolId, qty: o.quantity ?? o.qty, ref: o.ref, note: o.note || '', joinedAt: typeof o.joinedAt === 'number' ? o.joinedAt : o.joinedAt ? Date.parse(o.joinedAt) : NOW() }));
     S.conversations = (convs.items || convs).map(toConversation);
     S.convMeta = {}; (convs.items || convs).forEach((c) => { S.convMeta[String(c.id)] = { unread: c.unread || 0, muted: !!c.muted, archived: !!c.archived }; });
+    U.write(POOL_CACHE_KEY, S.pools);
     BP.emit('change');
   };
   function setServerNotes(items) {

@@ -32,6 +32,13 @@
     const mode = D.mode();
     if (mode === 'guest' && PROTECTED.includes(route.name)) { location.replace(BP.loginHref(location.hash)); return; }
     if (mode === 'member' && AUTH_PAGES.includes(route.name)) { location.replace(BP.safeNext(route.params.get('next'))); return; }
+    /* Public pages (home/map/static) render instantly from cached data while fresh data loads in the
+       background. Protected/member pages must wait for real data so they never flash sample content. */
+    if (PROTECTED.includes(route.name) && D.ready && !D.ready()) {
+      const waitStart = Date.now();
+      while (!D.ready() && Date.now() - waitStart < 8000 && my === renderToken) await new Promise((r) => setTimeout(r, 60));
+      if (my !== renderToken) return;
+    }
     const page = pages[route.name]; const auth = AUTH_PAGES.includes(route.name) || route.name === 'reset' || route.name === 'magic'; // signed-in users may open a reset link too
     document.body.classList.toggle('auth-mode', auth); closeDrawer(true);
     if (current && current.page.destroy) { try { current.page.destroy(); } catch (e) { console.error(e); } }
@@ -51,6 +58,16 @@
     if (!opts.silent) view.focus({ preventScroll: true });
   };
   BP.rerender = () => BP.render({ keepScroll: true, silent: true });
+  /* When fresh data arrives in the background, refresh the visible public page in place (no scroll/focus jump). */
+  let lastChangeAt = 0;
+  BP.on('change', () => {
+    const now = Date.now(); if (now - lastChangeAt < 800) return; lastChangeAt = now;
+    const route = BP.parseRoute();
+    if (PROTECTED.includes(route.name) || !current) return;
+    const active = document.activeElement;
+    if (active && /INPUT|TEXTAREA|SELECT/.test(active.tagName)) return;
+    BP.render({ keepScroll: true, silent: true });
+  });
   window.addEventListener('hashchange', () => { ui.modalOpen() && ui.closeModal(); BP.render(); });
 
   /* ---------- chrome ---------- */

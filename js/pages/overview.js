@@ -49,14 +49,14 @@
     refreshList(v);
     const el = $('#mini-map', v);
     if (el) {
-      if (BP.maps.supported()) {
+      {
         /* Lazy-init the mini map: creating it on load blocks the main thread (Lighthouse TBT/long tasks).
            It now starts when it scrolls into view, or after the page goes idle — whichever comes first. */
         let started = false;
         const startMini = () => {
           if (started || !el.isConnected) return; started = true;
           if (miniObs) miniObs.disconnect();
-          try { mini = BP.maps.mini(el, S.pools, S.location); el.addEventListener('click', () => BP.go('#map')); el.style.cursor = 'pointer'; } catch (e) { console.error(e); }
+          BP.maps.mini(el, S.pools, S.location).then((m) => { mini = m; if (m) { el.addEventListener('click', () => BP.go('#map')); el.style.cursor = 'pointer'; } }).catch((e) => console.error(e));
         };
         const miniObs = ('IntersectionObserver' in window) ? new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) startMini(); }, { rootMargin: '240px' }) : null;
         if (miniObs) miniObs.observe(el); else startMini();
@@ -64,7 +64,6 @@
         idle(startMini, { timeout: 2500 });
         miniIdle = idle;
       }
-      else el.innerHTML = `<div class="map-fallback">${S.pools.slice(0, 3).map((p) => `<a href="#order?id=${esc(p.id)}">${esc(p.name)}</a>`).join('')}</div>`;
     }
     const upd = U.debounce(() => refreshList(v), 120);
     v.oninput = (e) => { if (e.target.id === 'pool-search') { F.q = e.target.value; upd(); } };
