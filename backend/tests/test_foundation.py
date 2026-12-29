@@ -165,9 +165,9 @@ def test_leave_before_moq_updates_demand(client: TestClient, auth_headers, pool_
 def test_quotes_calculation_and_authorization(client: TestClient, auth_headers, pool_payload):
     owner_headers, _ = auth_headers("Owner4", "owner4@example.com")
     other_headers, _ = auth_headers("Other4", "other4@example.com")
-    pool_id = client.post("/pools", headers=owner_headers, json=pool_payload).json()["id"]
-    # Join updates the owner's existing membership from 1 to 99 units.
-    assert client.post(f"/pools/{pool_id}/join", headers=owner_headers, json={"quantity": 99}).status_code == 200
+    pool_id = client.post("/pools", headers=owner_headers, json={**pool_payload, "qty": 99}).json()["id"]
+    # The owner already counts toward the pool and must not join it again.
+    assert client.post(f"/pools/{pool_id}/join", headers=owner_headers, json={"quantity": 99}).status_code == 403
     assert client.get(f"/pools/{pool_id}").json()["qty"] == 99
     joiner_headers, _ = auth_headers("Member4", "member4@example.com")
     assert client.post(f"/pools/{pool_id}/join", headers=joiner_headers, json={"quantity": 1}).status_code == 200

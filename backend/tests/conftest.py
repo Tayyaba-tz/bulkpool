@@ -21,6 +21,10 @@ os.environ["ACCESS_TOKEN_MINUTES"] = "60"
 os.environ["EMAIL_PROVIDER"] = "none"
 os.environ["WHATSAPP_ACCESS_TOKEN"] = ""
 os.environ["WHATSAPP_PHONE_NUMBER_ID"] = ""
+# Never inherit the developer's live scheduler settings: a real .env otherwise
+# starts the background worker and cron endpoint inside the test app.
+os.environ["BACKGROUND_WORKER"] = "false"
+os.environ["CRON_SECRET"] = ""
 # Generous defaults so unrelated test suites aren't tripped by auth rate limits;
 # Phase 4 tests override settings explicitly with strict limits.
 os.environ["SIGNUP_MAX_PER_IP_PER_HOUR"] = "10000"

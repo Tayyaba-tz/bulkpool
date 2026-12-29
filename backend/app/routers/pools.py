@@ -274,6 +274,8 @@ def join_pool(
     db: Session = Depends(get_db),
 ):
     with locked_pool(db, pool_id) as pool:
+        if pool.owner_id == user.id:
+            raise HTTPException(403, "This is your own request. Edit it instead of joining it.")
         total = (
             db.query(func.coalesce(func.sum(Membership.quantity), 0))
             .filter(Membership.pool_id == pool_id)
