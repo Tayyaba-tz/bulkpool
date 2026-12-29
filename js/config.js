@@ -16,7 +16,7 @@ window.BP_CONFIG = {
   mapStyle: 'https://tiles.openfreemap.org/styles/liberty',
 
   defaultLocation: { label: 'Karachi, Pakistan', short: 'Karachi', lat: 24.8607, lng: 67.0011 },
-  supportEmail: 'support@example.com',
+  supportEmail: '24l-0035@qu.edu.pk',
   maxUploadMB: 20,
   allowedUploadExt: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 'webm', 'pdf', 'doc', 'docx', 'txt'],
   otpResendSeconds: 30

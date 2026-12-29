@@ -4476,3 +4476,58 @@ body.sidebar-collapsed .sidebar .guest-card {
 .feature-list{list-style:none;padding:0;margin:0;display:grid;gap:8px}
 .feature-list li{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center}
 .magic-btn{display:block;margin:8px 0}
+
+/* ---------- responsive polish: messages + touch targets + iOS zoom ---------- */
+@media (max-width:900px){
+  input:not([type=checkbox]):not([type=radio]):not([type=range]),textarea,select,.field input:not([type=checkbox]):not([type=radio]):not([type=file]),.field textarea,.field select,.search-box input,.composer textarea{font-size:16px}
+  .bubble p{font-size:15px}
+  .bubble time,.msg-state{font-size:12px}
+  .conv-preview{font-size:14px}
+  .composer textarea{font-size:16px}
+}
+@media (max-width:900px){
+  .msg-shell{height:calc(100dvh - 255px);min-height:320px;max-height:none}
+  .msg-shell.has-chat{height:calc(100dvh - 255px)}
+  .msg-chat{min-height:0}
+  .chat-log{min-height:0}
+  .composer{flex:0 0 auto}
+  .composer-note{display:none}
+}
+@media (max-width:640px){
+  .msg-shell,.msg-shell.has-chat{height:calc(100dvh - 58px - 61px - env(safe-area-inset-bottom) - 197px);min-height:250px}
+  .msg-col-head h2{font-size:16px}
+  .conv-row,.group-row{min-height:52px;padding:12px 10px}
+  .chat-head{padding:10px 12px}
+  .chat-head h2{font-size:16px}
+  .chat-log{padding:12px}
+  .bubble{max-width:88%;padding:11px 13px}
+  .context-bar{padding:8px 12px;font-size:13px}
+  .composer{padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+  .composer textarea{min-height:48px}
+  .composer .btn{min-height:48px;min-width:64px}
+  .filter-chip{min-height:40px;padding:8px 14px}
+  .icon-btn,.back-btn{min-width:40px;min-height:40px}
+  .location-pill{min-width:40px;min-height:40px;justify-content:center}
+  .mobile-menu{min-width:40px;min-height:40px}
+  .search-box{min-height:46px}
+}
+@media (max-width:900px) and (max-height:500px){
+  .msg-shell,.msg-shell.has-chat{height:calc(100dvh - 150px);min-height:240px}
+  .page-head{margin-bottom:10px}
+  .filter-bar{margin-bottom:8px}
+}
+@media (max-width:640px){
+  .hero-buttons{flex-wrap:wrap}
+  .hero-copy{max-width:100%}
+  .dashboard-hero{overflow:hidden}
+}
+@media (max-width:1100px){
+  .feature-scroll{max-width:100%}
+}
+
+@media (min-width:901px){
+  .msg-shell{height:calc(100dvh - 285px);min-height:380px;max-height:760px}
+}
+@media (max-width:420px){
+  .msg-shell,.msg-shell.has-chat{height:calc(100dvh - 58px - 61px - env(safe-area-inset-bottom) - 270px);min-height:0}
+}

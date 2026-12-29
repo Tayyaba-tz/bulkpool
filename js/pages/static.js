@@ -43,5 +43,17 @@ ${D.mode() === 'guest' ? `<section class="card dispute-card" aria-labelledby="di
   }
   BP.registerPage('help', { render: helpRender, mount: helpMount });
 
+  BP.registerPage('privacy', { render() {
+    return `${ui.pageHead('PRIVACY', 'Privacy policy', 'How BulkPool handles your information.')}
+<section class="card" style="padding:24px;line-height:1.7">
+<p><strong>Last updated:</strong> December 2026</p>
+<h2>What we collect</h2><p>Your name, email address and password (stored hashed), optional phone number, profile details you choose to share, pool requests you post, quantities you join with, messages you send, files you attach, and the delivery location you provide for a pool. Exact locations are shown only to a pool's owner and its members; other visitors see an approximate area.</p>
+<h2>How we use it</h2><p>To operate accounts, pools, messaging, notifications and verification; to prevent spam and abuse; and to run scheduled alerts you opt into. BulkPool does not process payments.</p>
+<h2>Sharing</h2><p>Your display name, pool posts and messages are visible to the people in those pools. We do not sell personal data. Service providers that host the database, store files, send email or SMS/WhatsApp codes, and provide maps/geocoding process only what is needed to provide their service.</p>
+<h2>Your choices</h2><p>You can edit your profile, change notification settings, leave a pool before it reaches its minimum, and delete your account from Settings. Deleting your account removes your sign-in and personal details; pools others joined and messages already sent remain under a neutral name so other members' records stay intact.</p>
+<h2>Contact</h2><p>Questions about privacy: <a href="mailto:${esc(CFG.supportEmail)}">${esc(CFG.supportEmail)}</a>.</p>
+</section>`;
+  } });
+
   BP.registerPage('notfound', { render() { return `${ui.pageHead('404', 'Page not found', '')}${ui.emptyBlock({ icon: 'search', title: 'We could not find that page', text: 'The link may be old or mistyped.', actions: '<a class="btn btn-primary btn-small" href="#home">Go to Overview</a><a class="btn btn-outline btn-small" href="#map">Open the map</a>' })}`; } });
 })();
