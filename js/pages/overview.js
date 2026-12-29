@@ -2,7 +2,7 @@
   const BP = window.BP, U = BP.u, ui = BP.ui, { esc, icon, $ } = U, S = BP.state, sel = BP.sel, D = BP.data;
   const F = { q: '', cat: 'All pools', status: 'all', dist: 'all', sort: 'nearest', panel: false };
   const CATS = ['Electronics', 'Home & Living', 'Office', 'Packaging'];
-  let mini = null;
+  let mini = null, miniIdle = null;
 
   function filtered() {
     const q = F.q.trim().toLowerCase();
@@ -49,7 +49,21 @@
     refreshList(v);
     const el = $('#mini-map', v);
     if (el) {
-      if (BP.maps.supported()) { mini = BP.maps.mini(el, S.pools, S.location); el.addEventListener('click', () => BP.go('#map')); el.style.cursor = 'pointer'; }
+      if (BP.maps.supported()) {
+        /* Lazy-init the mini map: creating it on load blocks the main thread (Lighthouse TBT/long tasks).
+           It now starts when it scrolls into view, or after the page goes idle — whichever comes first. */
+        let started = false;
+        const startMini = () => {
+          if (started || !el.isConnected) return; started = true;
+          if (miniObs) miniObs.disconnect();
+          try { mini = BP.maps.mini(el, S.pools, S.location); el.addEventListener('click', () => BP.go('#map')); el.style.cursor = 'pointer'; } catch (e) { console.error(e); }
+        };
+        const miniObs = ('IntersectionObserver' in window) ? new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) startMini(); }, { rootMargin: '240px' }) : null;
+        if (miniObs) miniObs.observe(el); else startMini();
+        const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 1200));
+        idle(startMini, { timeout: 2500 });
+        miniIdle = idle;
+      }
       else el.innerHTML = `<div class="map-fallback">${S.pools.slice(0, 3).map((p) => `<a href="#order?id=${esc(p.id)}">${esc(p.name)}</a>`).join('')}</div>`;
     }
     const upd = U.debounce(() => refreshList(v), 120);
@@ -63,5 +77,5 @@
       if (a.dataset.action === 'reset-filters') { Object.assign(F, { q: '', cat: 'All pools', status: 'all', dist: 'all', sort: 'nearest' }); BP.rerender(); }
     };
   }
-  BP.registerPage('home', { render, mount, destroy() { if (mini) { mini.remove(); mini = null; } } });
+  BP.registerPage('home', { render, mount, destroy() { if (mini) { mini.remove(); mini = null; } if (window.cancelIdleCallback && miniIdle) window.cancelIdleCallback(miniIdle); } });
 })();
