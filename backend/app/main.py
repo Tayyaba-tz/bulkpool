@@ -17,7 +17,30 @@ from .core.config import settings
 from .core.logs import setup_logging
 from .jobs.runner import run_forever
 from .database import get_db
-from .routers import auth, profile, pools, quotes, messages, support, uploads
+from . import models_engagement, models_map, models_matching  # noqa: F401 (register tables)
+from .routers import auth, profile, pools, quotes, messages, support, events, uploads, tasks, matching, engagement, maps, account
+from .services.realtime import EventHub
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    hub = EventHub()
+    app.state.event_hub = hub
+    await hub.broadcaster.start()
+    stop_jobs = threading.Event()
+    jobs_thread = None
+    if os.getenv("BACKGROUND_WORKER", "").strip().lower() in ("1", "true", "yes"):
+        jobs_thread = threading.Thread(target=run_forever, args=(stop_jobs,), daemon=True)
+        jobs_thread.start()
+    try:
+        yield
+    finally:
+        stop_jobs.set()
+        if jobs_thread:
+            await asyncio.to_thread(jobs_thread.join, 10)
+        await hub.broadcaster.stop()
+        app.state.event_hub = None
+
 
 app=FastAPI(title="BulkPool API",version="0.2.0",
             description="BulkPool coordination API: accounts, pools, quotes and messaging.",
@@ -75,6 +98,12 @@ app.include_router(quotes.router)
 app.include_router(messages.router)
 app.include_router(support.router)
 app.include_router(uploads.router)
+app.include_router(events.router)
+app.include_router(tasks.router)
+app.include_router(matching.router)
+app.include_router(engagement.router)
+app.include_router(maps.router)
+app.include_router(account.router)
 
 
 @app.exception_handler(RequestValidationError)

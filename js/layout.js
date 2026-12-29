@@ -70,6 +70,7 @@
     if (bar) {
       const authPage = document.body.classList.contains('auth-mode'); let html = '';
       if (m === 'guest' && !BP.hasServer() && !U.read('bp:guestBannerHidden')) html = `<span data-icon="info"></span><span><strong>You are browsing sample pools.</strong> Log in or create an account to join a pool, post a request and keep your activity saved.</span><span class="banner-actions"><button class="icon-btn" type="button" data-action="hide-guest-banner" aria-label="Dismiss notice"><span data-icon="x"></span></button></span>`;
+      else if (m === 'demo') html = `<span data-icon="info"></span><span><strong>Demo mode.</strong> Wanna exit? <a class="banner-link" href="#login">Login</a></span>`;
       if (bar.dataset.html !== html) { bar.dataset.html = html; bar.innerHTML = html; bar.querySelectorAll('[data-icon]').forEach((n) => (n.innerHTML = U.icon(n.dataset.icon))); }
       bar.hidden = !html || authPage; bar.dataset.kind = m;
     }

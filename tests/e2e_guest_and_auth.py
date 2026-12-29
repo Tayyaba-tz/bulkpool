@@ -57,7 +57,7 @@ with sync_playwright() as p:
     # ---- demo: separate sandbox
     pg.goto(BASE+'#participate?id=bp-2406'); pg.wait_for_selector('#explore-demo'); pg.click('#explore-demo'); pg.wait_for_selector('#part-form')
     ok('demo drops user back on the page they wanted', pg.evaluate("document.body.dataset.mode")=='demo' and 'participate' in pg.url, pg.url)
-    ok('no banner in demo', not pg.is_visible('#mode-banner'))
+    ok('demo box shows the Login link', 'Demo mode. Wanna exit? Login' in pg.inner_text('#mode-banner'))
     ok('demo shows member shell (profile, no login buttons)', pg.is_visible('.profile-mini') and not pg.is_visible('.auth-buttons'))
     pg.fill('#qty','5'); pg.check('#consent'); pg.click('#part-form [type=submit]'); pg.wait_for_selector('.order-main'); ok('demo can act (join works locally)', '39 units' in pg.inner_text('.stat-row'))
     pg.goto(BASE+'#profile'); pg.wait_for_selector('#logout-btn'); pg.click('#logout-btn'); pg.wait_for_selector('.pool-card'); ok('exit demo -> guest', pg.evaluate("document.body.dataset.mode")=='guest')

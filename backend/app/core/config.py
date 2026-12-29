@@ -72,6 +72,36 @@ class Settings:
     s3_bucket: str
     s3_endpoint_url: str
     s3_region: str
+    app_env: str
+    frontend_url: str
+    trust_proxy_headers: bool
+    # Email provider
+    email_provider: str
+    resend_api_key: str
+    email_from: str
+    local_outbox_dir: Path
+    # SMS provider
+    whatsapp_access_token: str
+    whatsapp_phone_number_id: str
+    whatsapp_template_name: str
+    whatsapp_template_language: str
+    whatsapp_api_version: str
+    # Auth / rate limits
+    login_max_failures: int
+    login_lockout_minutes: int
+    login_max_per_email_per_minute: int
+    login_max_per_ip_per_minute: int
+    signup_max_per_ip_per_hour: int
+    otp_request_max_per_email_per_hour: int
+    otp_request_max_per_ip_per_hour: int
+    otp_verify_max_per_email_per_15m: int
+    reset_max_per_email_per_hour: int
+    reset_max_per_ip_per_hour: int
+    otp_ttl_minutes: int
+    reset_ttl_minutes: int
+    otp_max_attempts: int
+    realtime_poll_seconds: float
+    realtime_heartbeat_seconds: int
 
 
 def load_settings() -> Settings:
@@ -111,11 +141,6 @@ def load_settings() -> Settings:
         raise RuntimeError("EMAIL_PROVIDER must be 'none', 'local' or 'resend'.")
     if email_provider == "local" and app_env == "production":
         raise RuntimeError("EMAIL_PROVIDER=local is not allowed when APP_ENV=production.")
-
-    storage_backend = os.getenv("STORAGE_BACKEND", "local").strip().lower()
-    s3_bucket = os.getenv("S3_BUCKET", "").strip()
-    if storage_backend not in ("local", "s3") or (storage_backend == "s3" and not s3_bucket):
-        raise RuntimeError("STORAGE_BACKEND must be 'local', or 's3' with S3_BUCKET set.")
 
     storage_backend = os.getenv("STORAGE_BACKEND", "local").strip().lower()
     s3_bucket = os.getenv("S3_BUCKET", "").strip()

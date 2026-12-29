@@ -31,16 +31,10 @@ from ..services.pools import (
     parse_pool_request,
     pool_out,
     read_files,
-<<<<<<< HEAD
-=======
     pool_status,
->>>>>>> merge-backend
     sync_tiers,
 )
 from ..services.realtime import get_hub, pool_channel, publish
-
-from ..services.uploads import attach_files, delete_objects, object_key, set_thumbnail, user_lock
-from .uploads import public_url
 
 from ..services.uploads import attach_files, delete_objects, object_key, set_thumbnail, user_lock
 from .uploads import public_url
@@ -75,8 +69,6 @@ def _require_pool(db: Session, pool_id: int) -> Pool:
     return pool
 
 
-<<<<<<< HEAD
-=======
 def _pool_event(db: Session, pool: Pool, event_type: str, actor_id: int) -> None:
     db.flush()  # SessionLocal uses autoflush=False; ensure pending membership writes are visible.
     total = (
@@ -102,7 +94,6 @@ def _pool_event(db: Session, pool: Pool, event_type: str, actor_id: int) -> None
     )
 
 
->>>>>>> merge-backend
 def _commit_files(db: Session, written: list[str], obsolete: list[str]) -> None:
     """New files are removed if the commit fails; replaced ones only after it succeeds."""
     try:
@@ -170,38 +161,12 @@ def _create(db: Session, user, data, direct) -> dict:
     return pool_out(pool, db, user.id)
 
 
-<<<<<<< HEAD
-def _create(db: Session, user, data, direct) -> dict:
-    with user_lock(db, user.id):
-        pool = Pool(owner_id=user.id)
-        apply_pool_data(pool, data)
-        db.add(pool)
-        db.flush()
-        written, obsolete = attach_files(db, user, pool, data.uploadIds, direct)
-        sync_tiers(db, pool, data.tiers)
-        # Frontend passes the organizer's requested quantity; default 1 for legacy JSON clients.
-        db.add(Membership(pool_id=pool.id, user_id=user.id, quantity=data.qty, note="", consent=True))
-        get_or_create_pool_group(db, pool)
-        record_event(db, "pool.created", user_id=user.id, pool_id=pool.id)
-        write_audit(db, "pool.created", actor_id=user.id, entity_type="pool", entity_id=pool.id)
-        record_moq_if_reached(db, pool)
-        _commit_files(db, written, obsolete)
-    db.refresh(pool)
-    return pool_out(pool, db)
-=======
 @router.post("/pools", status_code=200)
 async def create_pool(request: Request, user=Depends(current_user), db: Session = Depends(get_db)):
     data, direct = await _incoming(request)
     result = await run_in_threadpool(_create, db, user, data, direct)
     get_hub(request).broadcaster.wake()
     return result
->>>>>>> merge-backend
-
-
-@router.post("/pools", status_code=200)
-async def create_pool(request: Request, user=Depends(current_user), db: Session = Depends(get_db)):
-    data, direct = await _incoming(request)
-    return await run_in_threadpool(_create, db, user, data, direct)
 
 
 @router.get("/pools/{pool_id}")
@@ -234,41 +199,14 @@ def _require_owner(db: Session, pool_id: int, user) -> Pool:
     return pool
 
 
-<<<<<<< HEAD
-def _edit(db: Session, user, pool_id: int, data, direct) -> dict:
-    with user_lock(db, user.id):
-        pool = _require_pool(db, pool_id)
-        apply_pool_data(pool, data)
-        sync_tiers(db, pool, data.tiers)
-        written, obsolete = attach_files(db, user, pool, data.uploadIds, direct)
-        write_audit(db, "pool.edited", actor_id=user.id, entity_type="pool", entity_id=pool.id)
-        record_moq_if_reached(db, pool)
-        _commit_files(db, written, obsolete)
-    db.refresh(pool)
-    return pool_out(pool, db)
-
-
-def _require_owner(db: Session, pool_id: int, user) -> Pool:
-    pool = _require_pool(db, pool_id)
-    if pool.owner_id != user.id:
-        raise HTTPException(403, "Only the pool owner can edit it")
-    return pool
-
-
-=======
->>>>>>> merge-backend
 @router.patch("/pools/{pool_id}")
 async def edit_pool(pool_id: int, request: Request, user=Depends(current_user),
                     db: Session = Depends(get_db)):
     _require_owner(db, pool_id, user)
     data, direct = await _incoming(request)
-<<<<<<< HEAD
-    return await run_in_threadpool(_edit, db, user, pool_id, data, direct)
-=======
     result = await run_in_threadpool(_edit, db, user, pool_id, data, direct)
     get_hub(request).broadcaster.wake()
     return result
->>>>>>> merge-backend
 
 
 def _member_attachment(db: Session, pool_id: int, attachment_id: int, user) -> PoolAttachment:
@@ -324,13 +262,6 @@ def delete_attachment(pool_id: int, attachment_id: int, user=Depends(current_use
         write_audit(db, "file.removed", actor_id=user.id, entity_type="pool", entity_id=pool_id)
         db.commit()
     delete_objects([key])
-<<<<<<< HEAD
-    return pool_out(pool, db)
-
-
-@router.post("/pools/{pool_id}/join")
-def join_pool(pool_id: int, data: JoinIn, user=Depends(current_user), db: Session = Depends(get_db)):
-=======
     return pool_out(pool, db, user.id)
 
 
@@ -342,7 +273,6 @@ def join_pool(
     user=Depends(current_user),
     db: Session = Depends(get_db),
 ):
->>>>>>> merge-backend
     with locked_pool(db, pool_id) as pool:
         total = (
             db.query(func.coalesce(func.sum(Membership.quantity), 0))

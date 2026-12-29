@@ -270,7 +270,8 @@
   };
   /* Files go straight to storage through short-lived signed links, then the pool refers to them by id. */
   async function uploadFiles(files, ids) {
-    for (const f of files) {
+    for (const original of files) {
+      const f = await compressImage(original);
       const t = await api.request('POST', '/uploads', { filename: f.name, size: f.size });
       ids.push(t.id);
       let res;
