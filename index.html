@@ -23,13 +23,16 @@
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+    <link rel="preload" href="fonts/space-grotesk-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="fonts/space-grotesk-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="fonts/space-grotesk-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="css/fonts.css">
     <link rel="stylesheet" href="vendor/maplibre-gl.css">
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="css/extra.css">
 </head>
 
-<body>
+<body data-mode="guest">
     <a class="skip-link" href="#view">Skip to main content</a>
     <div class="app-frame">
         <aside class="sidebar" id="sidebar" aria-label="Main navigation">
@@ -106,9 +109,9 @@
                     data-icon="wifioff"></span><span>You
                     are offline. Pages you have already opened still work; anything that needs the network will
                     wait.</span></div>
-            <div class="demo-banner" id="mode-banner" role="status" hidden></div>
-            <div id="view" class="view" tabindex="-1"></div>
-            <footer class="footer">
+            <div class="demo-banner" id="mode-banner" role="status" hidden style="min-height:0"></div>
+            <div id="view" class="view" tabindex="-1" style="min-height:calc(100dvh - 140px)"><div class="state-block" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><p>Loading…</p></div></div>
+            <footer class="footer" id="app-footer" hidden>
                 <div class="footer-main">
                     <div class="footer-brand-block">
                         <span class="footer-brand" aria-label="BulkPool">
@@ -144,24 +147,24 @@
             browser.
         </p>
     </noscript>
-    <script src="vendor/maplibre-gl.js"></script>
-    <script src="js/config.js"></script>
-    <script src="js/utils.js"></script>
-    <script src="js/data.js"></script>
-    <script src="js/live.js"></script>
-    <script src="js/components.js"></script>
-    <script src="js/geo.js"></script>
-    <script src="js/layout.js"></script>
-    <script src="js/pages/overview.js"></script>
-    <script src="js/pages/map.js"></script>
-    <script src="js/pages/pool.js"></script>
-    <script src="js/pages/post.js"></script>
-    <script src="js/pages/messages.js"></script>
-    <script src="js/pages/account.js"></script>
-    <script src="js/pages/static.js"></script>
-    <script src="js/pages/auth.js"></script>
-    <script src="js/features.js"></script>
-    <script src="js/main.js"></script>
+    <script src="vendor/maplibre-gl.js" defer></script>
+    <script src="js/config.js" defer></script>
+    <script src="js/utils.js" defer></script>
+    <script src="js/data.js" defer></script>
+    <script src="js/live.js" defer></script>
+    <script src="js/components.js" defer></script>
+    <script src="js/geo.js" defer></script>
+    <script src="js/layout.js" defer></script>
+    <script src="js/pages/overview.js" defer></script>
+    <script src="js/pages/map.js" defer></script>
+    <script src="js/pages/pool.js" defer></script>
+    <script src="js/pages/post.js" defer></script>
+    <script src="js/pages/messages.js" defer></script>
+    <script src="js/pages/account.js" defer></script>
+    <script src="js/pages/static.js" defer></script>
+    <script src="js/pages/auth.js" defer></script>
+    <script src="js/features.js" defer></script>
+    <script src="js/main.js" defer></script>
 </body>
 
 </html>

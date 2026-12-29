@@ -4531,3 +4531,34 @@ body.sidebar-collapsed .sidebar .guest-card {
 @media (max-width:420px){
   .msg-shell,.msg-shell.has-chat{height:calc(100dvh - 58px - 61px - env(safe-area-inset-bottom) - 270px);min-height:0}
 }
+
+/* ---------- Lighthouse fixes: contrast, bubble sizing, guest/member chrome ---------- */
+:root{--muted:#5b6863;--orange:#d3401a}
+.sidebar .brand-name small,.sidebar .workspace-label{color:#aeb9b4}
+.sidebar .workspace-label span{color:#d4ef75}
+.crumb-slash{color:#5b6863}
+.bubble time,.chat-date,.convo-copy strong time{color:#5b6863}
+.chat-context{color:#5b6863}
+.guest-card{background:#263736}
+.guest-card p{color:#e6ede8}
+.footer-brand-block p,.footer-promise p{color:#c9d3ce}
+body:not([data-mode="member"]) [data-member-only]{display:none!important}
+body[data-mode="member"] [data-guest-only]{display:none!important}
+.bubble-row{width:auto;max-width:min(80%,520px)}
+.bubble-row.mine{align-self:flex-end}
+.bubble{width:fit-content;max-width:100%;flex:0 1 auto;min-width:76px}
+.bubble p{overflow-wrap:break-word;word-break:normal}
+.bubble-row.system .bubble{width:auto}
+/* footer appears only after first render, so it never shifts */
+#app-footer[hidden]{display:none!important}
+#app-footer{visibility:visible}
+/* reserve topbar auth space before JS runs (guest default) */
+body[data-mode="guest"] .auth-buttons{min-width:176px}
+body[data-mode="guest"] .tool-divider{width:1px;min-height:22px}
+body[data-mode="member"] .auth-buttons{min-width:0}
+/* remaining contrast: footer links/small text on dark, warning text on light */
+.footer-bottom{color:#c9d3ce}
+.footer a{color:#e6ede8}
+.footer-brand-block small,.footer-wordmark small{color:#c9d3ce}
+.badge-warn{color:#7a2e00}
+.warning-note{color:#6d2b00}

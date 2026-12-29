@@ -1,90 +1,158 @@
 # BulkPool
 
-Group buying: people pool demand until a supplier's minimum order quantity (MOQ) is reached.
-Frontend: HTML, CSS and JavaScript (this folder). Backend: FastAPI in `backend/`.
+**Demand, together.** BulkPool is a group buying web app. People combine their demand for a product until the group reaches the supplier's **minimum order quantity (MOQ)**.
 
-## Run locally (Python 3.12+)
+**Live site:** https://bulkpool.vercel.app
 
-    cd backend
-    python -m venv .venv
-    .venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
-    pip install -r requirements-dev.txt
-    copy .env.example .env            # macOS/Linux: cp .env.example .env   (then fill it in)
-    alembic upgrade head              # creates or updates the tables
-    uvicorn main:app --reload --no-access-log
+**Support:** 24l-0035@qu.edu.pk
 
-In a second terminal, from the project root: `python -m http.server 5500`, then open
-http://127.0.0.1:5500. API docs: http://127.0.0.1:8000/docs.
+## The problem
 
-## Database (Neon)
+Suppliers often give better prices on large orders, but one person or small shop usually cannot order that much alone. BulkPool lets people with the same need find each other and order as a group.
 
-Use the connection string from Neon's Connect dialog with pooling off (instant job pickup needs a
-direct connection). This is not a Neon "API key". `alembic upgrade head` creates every table.
-Data in an older local SQLite file is not copied.
+## How it works
 
-## WhatsApp verification
+1. **Post a request** for a product, or join one that already exists.
+2. **Grow the pool.** Everyone can see how close the group is to the MOQ.
+3. **Review and decide.** Members compare supplier quotes and choose whether to go ahead.
 
-1. In Meta for Developers create an app, add WhatsApp, and note the phone number ID.
-2. In WhatsApp Manager create an **Authentication** template with a **Copy code** button and get it approved.
-3. Use a permanent (system user) access token; the dashboard's test token expires within a day.
-4. With Meta's test number you can only message recipients you have added to its allowed list.
+No order is placed automatically, and no payments are processed in the app.
 
-Users save a phone number (`+92...` or `03...`) and verify it on the Verification page.
+## Features
 
-## Background jobs
+| Area | What you can do |
+|---|---|
+| Accounts | Sign up, log in, reset password, manage profile and settings, export data |
+| Pools | Create, edit, join and leave pools, and add attachments |
+| Quotes | Add and compare supplier quotes |
+| Messaging | Chat with other members, with live updates |
+| Map | See nearby pools and demand by area, and save your own areas |
+| Matching | Find similar or duplicate pools and save searches |
+| Engagement | Notifications, sharing, referrals, savings summary and recurring orders |
+| Safety | Login limits, report content, admin review and support disputes |
+| Offline | Installable web app with an offline page |
 
-One queue in the database handles milestone alerts (80%, 95%), deadline alerts (48h, 24h, 2h), quote
-alerts, saved-search matches, recurring orders, email digests and cleanup. `BACKGROUND_WORKER=true`
-runs it inside the API; or run `python -m app.worker`; or deploy and set `CRON_SECRET` on the host plus
-the repository secrets `API_URL` and `CRON_SECRET` for `.github/workflows/scheduled-jobs.yml`.
+Some features need outside services. See [Current limits](#current-limits).
 
-## Deploy
+## Technology
 
-The frontend deploys from the root (`.vercelignore` excludes the backend). Host the backend with
-`backend/Dockerfile`, set `apiBase` in `js/config.js` to its HTTPS URL, and set `CORS_ORIGINS`,
-`FRONTEND_URL` and `PUBLIC_API_URL`. Local file storage is lost on hosts without a persistent disk;
-use S3-compatible storage there. Weekly encrypted backups need the repository secrets
-`DATABASE_URL` and `BACKUP_PASSPHRASE`.
+- **Frontend:** HTML, CSS, JavaScript and MapLibre maps
+- **Backend:** Python 3.12, FastAPI, SQLAlchemy and Alembic
+- **Database:** PostgreSQL on Neon (SQLite for local use)
+- **Hosting:** Vercel, with the website and API in one project
+- **Testing:** pytest and GitHub Actions
+
+## Project structure
+
+```
+index.html, js/, css/    Website
+sw.js                    Offline support
+backend/app/routers/     API endpoints
+backend/app/services/    Main app logic
+backend/alembic/         Database migrations
+backend/tests/           Backend tests
+tests/                   Browser tests
+vercel.json              Deployment setup
+.github/workflows/       Tests, backups and scheduled jobs
+```
+
+## Run it on your computer
+
+You need Python 3.12 or newer and Git.
+
+```powershell
+git clone https://github.com/Tayyaba-tz/bulkpool.git
+cd bulkpool\backend
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements-dev.txt
+```
+
+On macOS or Linux, activate with `source .venv/bin/activate`.
+
+Create your settings file from the example (fill in real values; never commit it):
+
+```powershell
+copy .env.example .env
+```
+
+On macOS or Linux use `cp .env.example .env`. For local use, make sure at least these are set:
+
+```dotenv
+SECRET_KEY=replace-with-a-random-value-of-32-or-more-characters
+DATABASE_URL=sqlite:///./bulkpool.db
+EMAIL_PROVIDER=local
+```
+
+Then start the API:
+
+```powershell
+alembic upgrade head
+uvicorn main:app --reload --no-access-log
+```
+
+In a second terminal, from the project folder:
+
+```powershell
+python -m http.server 5500
+```
+
+Open http://127.0.0.1:5500. The API documentation is at http://127.0.0.1:8000/docs.
+
+With `EMAIL_PROVIDER=local`, emails are saved in `backend/.local_outbox` and are not sent.
+
+## Deploy on Vercel
+
+1. Import the repository into Vercel.
+2. In **Settings > Build and Deployment**, set **Framework Preset** to **Services**.
+3. Add these environment variables:
+
+| Name | Value |
+|---|---|
+| `DATABASE_URL` | Neon connection string |
+| `SECRET_KEY` | Random value, 32 or more characters |
+| `APP_ENV` | `production` |
+| `EMAIL_PROVIDER` | `none`, or `resend` to send real emails |
+| `TRUST_PROXY_HEADERS` | `true` |
+| `FRONTEND_URL` | Your site address |
+| `CORS_ORIGINS` | Your site address |
+| `PUBLIC_API_URL` | Your site address followed by `/api` |
+
+4. Push to `main`. The build updates the database tables and deploys both parts.
+5. Open `/api/health` on your site. It should show `healthy`.
+
+Never commit `.env` files or share your database connection string.
+
+## Optional services
+
+- **Email:** set `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` and `EMAIL_FROM`.
+- **WhatsApp verification:** set `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID`, and get an authentication message template approved by Meta.
+- **File storage:** set `STORAGE_BACKEND=s3`, `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT_URL` (if not AWS), `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+- **Scheduled jobs:** set `CRON_SECRET` on Vercel. In GitHub secrets, add the same `CRON_SECRET` and set `API_URL` to your site address followed by `/api`.
+- **Database backups:** add `DATABASE_URL` and `BACKUP_PASSPHRASE` to GitHub secrets.
 
 ## Tests
 
-By default uploaded files are on the server's disk and are lost on hosts without persistent storage.
-Use object storage in production (see File uploads).
+```powershell
+cd backend
+pytest -q
+```
 
-## File uploads
+GitHub Actions runs the backend tests on both SQLite and PostgreSQL for every push.
 
-1. `POST /uploads` `{filename, size}` checks the type, size and the user's quota, and returns a signed link.
-2. The browser sends the file to that link with `PUT`.
-3. `POST /uploads/{id}/complete` checks the real content. Large photos are resized and EXIF data is removed.
-4. The pool is saved with `uploadIds`. Members download through `GET /pools/{id}/attachments/{id}/link`.
+## Current limits
 
-The older multipart `files` field still works and follows the same checks.
+- Real emails and WhatsApp codes work only after the services above are set up.
+- File uploads on Vercel need S3-compatible storage.
+- Alerts and email summaries need scheduled jobs to be set up.
+- BulkPool coordinates group demand only. It does not handle payment or delivery.
 
-Each user gets `USER_STORAGE_LIMIT_MB` (200). To change one user's limit:
+## Support
 
-    UPDATE users SET storage_limit_mb = 500 WHERE email = 'someone@example.com';
+Questions or problems with the app: **24l-0035@qu.edu.pk** — or use **Get Help / Dispute** inside the app.
 
-For S3, Cloudflare R2 or Supabase Storage, set the `S3_*`, AWS key and `STORAGE_BACKEND=s3`
-values from `backend/.env.example`. On the bucket (keep it private):
+## Contributors
 
-- Allow CORS `PUT` from the frontend's address, with the `Content-Type` header.
-- Add a lifecycle rule that deletes objects under `staging/` after one day.
-
-Unfinished uploads are cleared when that user next uploads; a scheduled cleanup belongs to Background Tasks.
-
-## Where the build differs from the technology list
-
-Add the repository secrets `DATABASE_URL` (direct, non-pooled) and `BACKUP_PASSPHRASE`.
-The schedule runs only from the default branch. The backup covers the database, not uploaded files.
-
-    gpg --output backup.dump --decrypt backup.dump.gpg
-    pg_restore --no-owner --dbname "$TARGET_DATABASE_URL" backup.dump   # pg_restore 18+
-
-## Not built yet
-
-- Email and phone one-time codes and password reset (the API answers 501).
-- Permanent account deletion and data export (deleting only deactivates the account).
-- Login rate limits.
-- Background jobs: reminders, status updates, email summaries, cleanup, saved alerts.
-- Platform: content moderation, a counters endpoint, account activation and completed-order events.
-- Live chat updates in the frontend (messages load when a chat is opened).
+- [Tayyaba-tz](https://github.com/Tayyaba-tz)
+- [kashaf-ul-khair1](https://github.com/kashaf-ul-khair1)
+- [MA960](https://github.com/MA960)

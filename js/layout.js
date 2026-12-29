@@ -37,13 +37,14 @@
     if (current && current.page.destroy) { try { current.page.destroy(); } catch (e) { console.error(e); } }
     current = { page, route };
     view.onclick = view.oninput = view.onchange = view.onsubmit = view.onkeydown = null;
-    view.innerHTML = ui.loadingBlock('Loading…');
+    if (!view.dataset.booted) { view.dataset.booted = '1'; view.innerHTML = ui.loadingBlock('Loading…'); }
     let html;
     try { html = await page.render({ route, params: route.params }); }
-    catch (e) { console.error(e); if (my !== renderToken) return; view.innerHTML = ui.errorBlock({ title: 'This page could not load', text: e.message }); updateChrome(route); return; }
+    catch (e) { console.error(e); if (my !== renderToken) return; view.innerHTML = ui.errorBlock({ title: 'This page could not load', text: e.message }); const ftr = $('#app-footer'); if (ftr) ftr.hidden = false; updateChrome(route); return; }
     if (my !== renderToken) return;
     view.innerHTML = html;
     try { page.mount && page.mount(view, { route, params: route.params }); } catch (e) { console.error(e); }
+    const ftr = $('#app-footer'); if (ftr) ftr.hidden = false;
     updateChrome(route);
     if (!opts.keepScroll) { window.scrollTo(0, 0); }
     const h = view.querySelector('h1'); if (h && !opts.silent) { view.setAttribute('aria-label', h.textContent); }
@@ -126,7 +127,7 @@
 
   /* ---------- install prompt ---------- */
   let deferredInstall = null;
-  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; $$('[data-install]').forEach((b) => (b.hidden = false)); BP.emit('installable'); });
+  window.addEventListener('beforeinstallprompt', (e) => { deferredInstall = e; $$('[data-install]').forEach((b) => (b.hidden = false)); BP.emit('installable'); });
   window.addEventListener('appinstalled', () => { deferredInstall = null; $$('[data-install]').forEach((b) => (b.hidden = true)); ui.success('BulkPool was added to your device.'); });
   BP.canInstall = () => !!deferredInstall;
   BP.install = async () => { if (!deferredInstall) return; deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; $$('[data-install]').forEach((b) => (b.hidden = true)); };
