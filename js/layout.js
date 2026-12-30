@@ -10,7 +10,7 @@
   const CRUMB = { home: 'Overview', messages: 'Messages', orders: 'Current orders', order: 'Order info', participate: 'Participate', map: 'Demand map', about: 'About us', privacy: 'Privacy policy', profile: 'My profile', post: 'Post a request', login: 'Log in', signup: 'Create account', forgot: 'Reset password', reset: 'Choose a new password', magic: 'Signing in', demo: 'Local demo', help: 'Get Help / Dispute', verify: 'Verification', settings: 'Settings', notfound: 'Page not found' };
   /* Browsing is open to everyone. These screens save or reveal personal data, so they need an account (or the local demo). */
   const PROTECTED = ['participate', 'post', 'messages', 'orders', 'profile', 'verify', 'settings'];
-  const AUTH_PAGES = ['login', 'signup', 'forgot'];
+  const AUTH_PAGES = ['login', 'signup', 'forgot']; const GUEST_PAGES = [...AUTH_PAGES, 'reset', 'magic', 'about', 'privacy'];
   const REASONS = { participate: 'join a pool', post: 'post a request', messages: 'read and send messages', orders: 'see your orders', profile: 'manage your profile', verify: 'verify your account', settings: 'change your settings', message: 'message the organizer', report: 'send a report', expired: 'continue' };
   BP.reasonText = (r) => REASONS[r] || '';
   BP.safeNext = (n) => { if (typeof n === 'string' && /^#[a-z-]+(\?[\w=&%.:\-]*)?$/i.test(n)) { const k = n.slice(1).split('?')[0].toLowerCase(); if (ALIAS[k] && !AUTH_PAGES.includes(ALIAS[k]) && ALIAS[k] !== 'demo') return n; } return '#home'; };
@@ -30,7 +30,7 @@
     const route = BP.parseRoute(), view = $('#view'); const my = ++renderToken;
     if (route.name === 'demo') { D.startDemo(); location.replace(BP.safeNext(route.params.get('next'))); return; }
     const mode = D.mode();
-    if (mode === 'guest' && PROTECTED.includes(route.name)) { location.replace(BP.loginHref(location.hash)); return; }
+    if (mode === 'guest' && !GUEST_PAGES.includes(route.name)) { location.replace(route.key === 'home' ? '#login' : BP.loginHref(location.hash)); return; }
     if (mode === 'member' && AUTH_PAGES.includes(route.name)) { location.replace(BP.safeNext(route.params.get('next'))); return; }
     /* Public pages (home/map/static) render instantly from cached data while fresh data loads in the
        background. Protected/member pages must wait for real data so they never flash sample content. */
