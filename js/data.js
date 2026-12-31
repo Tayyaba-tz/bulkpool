@@ -332,7 +332,9 @@
     const attachments = (payload.files || []).map((f) => ({ name: f.name, size: f.size, type: f.type }));
     if (editId) {
       const p = sel.pool(editId); if (!p || !sel.isMine(p)) throw validationError('You can only edit your own requests.');
-      Object.assign(p, base, { symbol: p.symbol, art: ART[base.cat] || p.art, attachments: attachments.length ? attachments : p.attachments, thumb: payload.thumb || p.thumb }); logEvent(p, 'Request edited', 'The organizer updated the request details'); changed(); return p;
+      const m = sel.membership(p.id), mine = m ? m.qty : Math.max(0, p.qty - (p.participants || []).reduce((n, x) => n + x.qty, 0));
+      if (m) m.qty = payload.qty;
+      Object.assign(p, base, { qty: p.qty - mine + payload.qty }, { symbol: p.symbol, art: ART[base.cat] || p.art, attachments: attachments.length ? attachments : p.attachments, thumb: payload.thumb || p.thumb }); logEvent(p, 'Request edited', 'The organizer updated the request details'); changed(); return p;
     }
     const p = normalizePool({ ...base, id: U.uid('mine'), art: ART[base.cat] || 'art-paper', symbol: base.name.slice(0, 3).toUpperCase(), owner: 'You', ownerId: 'me', members: 1, participants: [], log: [], createdAt: NOW(), attachments, thumb: payload.thumb || '' });
     S.pools.unshift(p); changed(); return p;

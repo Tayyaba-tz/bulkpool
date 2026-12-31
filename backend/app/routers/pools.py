@@ -182,6 +182,10 @@ def _edit(db: Session, user, pool_id: int, data, direct) -> dict:
         pool = _require_pool(db, pool_id)
         apply_pool_data(pool, data)
         sync_tiers(db, pool, data.tiers)
+        mine = db.query(Membership).filter(Membership.pool_id == pool.id, Membership.user_id == user.id).first()
+        if mine and "qty" in data.model_fields_set:
+            mine.quantity = data.qty
+            db.flush()
         written, obsolete = attach_files(db, user, pool, data.uploadIds, direct)
         write_audit(db, "pool.edited", actor_id=user.id, entity_type="pool", entity_id=pool.id)
         record_moq_if_reached(db, pool)

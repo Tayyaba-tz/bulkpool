@@ -59,7 +59,8 @@ def pool_out(pool: Pool, db: Session, viewer_id: int | None = None) -> dict:
         "ownerId": str(pool.owner_id),
         "members": len(members),
         "participants": [
-            {"name": m.user.name if m.user else "Member", "qty": m.quantity} for m in members
+            {"name": m.user.name if m.user else "Member", "qty": m.quantity}
+            for m in members if m.user_id != viewer_id  # the viewer is shown as "You"
         ],
         "link": pool.link,
         "moqRange": pool.moq_range,

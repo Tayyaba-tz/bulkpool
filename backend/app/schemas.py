@@ -8,7 +8,7 @@ from datetime import date, datetime
 from typing import Literal, Optional
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+from pydantic import ConfigDict, BaseModel, EmailStr, Field, field_validator, model_validator
 
 CATEGORIES = ("Electronics", "Home & Living", "Office", "Packaging", "Other")
 MOQ_RANGES = ("ask", "1-9", "10-49", "50-99", "100-249", "250-499", "500+")
@@ -120,6 +120,8 @@ class UploadIn(BaseModel):
 class PoolDataIn(BaseModel):
     """Pool fields sent either as JSON or as the `data` field of a multipart request."""
 
+    model_config = ConfigDict(str_strip_whitespace=True)  # spaces alone are not a value
+
     name: str = Field(min_length=3, max_length=100)
     description: str = Field(min_length=10, max_length=1000)
     subtitle: str = Field(default="", max_length=90)
@@ -157,6 +159,8 @@ class PoolDataIn(BaseModel):
             self.subtitle = (first_sentence[:90] or self.name[:90])
         if not self.city:
             self.city = self.locationLabel.split(",")[0].strip()[:100]
+        if not any(ch.isalnum() for ch in self.name):
+            raise ValueError("Product name must contain letters or numbers.")
         if (self.lat is None) != (self.lng is None):
             raise ValueError("Latitude and longitude must be provided together.")
         if len(set(self.uploadIds)) != len(self.uploadIds):
