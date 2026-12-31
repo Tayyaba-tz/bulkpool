@@ -15,7 +15,7 @@ window.BP_CONFIG = {
   /* Vector basemap style (OpenFreeMap needs no key). */
   mapStyle: 'https://tiles.openfreemap.org/styles/liberty',
 
-  defaultLocation: { label: 'Karachi, Pakistan', short: 'Karachi', lat: 24.8607, lng: 67.0011 },
+  defaultLocation: { label: 'Lahore, Pakistan', short: 'Lahore', lat: 31.5204, lng: 74.3587 },
   supportEmail: '24l-0035@qu.edu.pk',
   maxUploadMB: 20,
   allowedUploadExt: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 'webm', 'pdf', 'doc', 'docx', 'txt'],

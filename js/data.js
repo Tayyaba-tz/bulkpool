@@ -246,7 +246,7 @@
     const weekAgo = NOW() - 7 * 86400000;
     return {
       active: pools.filter((p) => p.qty < p.goal).length, total: pools.length, newThisWeek: pools.filter((p) => p.createdAt >= weekAgo).length,
-      units: pools.reduce((n, p) => n + p.qty, 0), cities: new Set(pools.map((p) => p.city)).size,
+      units: pools.reduce((n, p) => n + p.qty, 0), cities: new Set(pools.map((p) => String(p.city || '').trim().toLowerCase()).filter(Boolean)).size,
       nearMoq: pools.filter((p) => sel.status(p).key === 'near').length,
       orders: orders.length, attention: orders.filter((o) => o.state === 'Action needed' || o.state === 'MOQ reached').length
     };

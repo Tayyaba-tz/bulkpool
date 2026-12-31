@@ -110,7 +110,7 @@
       const btn = form.querySelector('[type=submit]'); ui.busy(btn, true, p ? 'Saving…' : 'Posting…');
       try {
         let thumb = ''; const img = st.files.find((x) => x.type.startsWith('image/')); if (img) thumb = await makeThumb(img);
-        const saved = await D.savePool({ name, description: desc, link: f.link.value.trim(), cat: f.cat.value, qty, moqRange: f.moq.value, goal: moqGoal(f.moq.value), tiers, locationLabel: st.loc.label, city: String(st.loc.label).split(',')[0].trim(), lat: st.loc.lat, lng: st.loc.lng, deadlineDate: f.date.value, tracking: f.track.value, files: st.files, thumb }, editId);
+        const saved = await D.savePool({ name, description: desc, link: f.link.value.trim(), cat: f.cat.value, qty, moqRange: f.moq.value, goal: moqGoal(f.moq.value), tiers, locationLabel: st.loc.label, city: BP.geo.cityOf(st.loc.label) || (p && p.locationLabel === st.loc.label && p.city) || String(st.loc.label).split(',')[0].trim(), lat: st.loc.lat, lng: st.loc.lng, deadlineDate: f.date.value, tracking: f.track.value, files: st.files, thumb }, editId);
         st.dirty = false; window.onbeforeunload = null; ui.success(p ? 'Your changes were saved.' : `Your request was posted${BP.isLive() ? '' : ' (sample data saved in this browser)'}.`);
         BP.go(saved ? '#order?id=' + encodeURIComponent(saved.id) : '#home');
       } catch (er) { ui.busy(btn, false); ui.formMessage(msg, 'error', ui.friendlyError(er)); }

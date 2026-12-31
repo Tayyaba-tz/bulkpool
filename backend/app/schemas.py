@@ -10,6 +10,8 @@ from urllib.parse import urlparse
 
 from pydantic import ConfigDict, BaseModel, EmailStr, Field, field_validator, model_validator
 
+from .core.cities import city_from
+
 CATEGORIES = ("Electronics", "Home & Living", "Office", "Packaging", "Other")
 MOQ_RANGES = ("ask", "1-9", "10-49", "50-99", "100-249", "250-499", "500+")
 TRACKING = (
@@ -157,8 +159,7 @@ class PoolDataIn(BaseModel):
         if not self.subtitle:
             first_sentence = self.description.split(".", 1)[0].strip()
             self.subtitle = (first_sentence[:90] or self.name[:90])
-        if not self.city:
-            self.city = self.locationLabel.split(",")[0].strip()[:100]
+        self.city = city_from(self.locationLabel) or self.city or self.locationLabel.split(",")[0].strip()[:100]
         if not any(ch.isalnum() for ch in self.name):
             raise ValueError("Product name must contain letters or numbers.")
         if (self.lat is None) != (self.lng is None):

@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from ..core.cities import public_label
 from ..models import Membership, Pool, PoolAttachment, PoolTier
 from ..schemas import PoolDataIn
 
@@ -33,7 +34,7 @@ def pool_out(pool: Pool, db: Session, viewer_id: int | None = None) -> dict:
     members = db.query(Membership).filter(Membership.pool_id == pool.id).all()
     # Exact location is for the owner and members; everyone else sees about a 1 km square.
     exact = viewer_id is not None and (viewer_id == pool.owner_id or any(m.user_id == viewer_id for m in members))
-    label = pool.location_label if exact else ", ".join(x.strip() for x in pool.location_label.split(",")[-2:])
+    label = pool.location_label if exact else public_label(pool.location_label)
     lat = pool.lat if exact or pool.lat is None else round(pool.lat, 2)
     lng = pool.lng if exact or pool.lng is None else round(pool.lng, 2)
     tiers = db.query(PoolTier).filter(PoolTier.pool_id == pool.id).order_by(PoolTier.min_qty).all()

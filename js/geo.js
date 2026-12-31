@@ -6,6 +6,9 @@
 
   /* ---------- geocoding ---------- */
   const cache = new Map(); let lastNominatim = 0;
+  const cities = new Map(); // address label -> city, as reported by the address service
+  const keepCity = (label, a) => { const c = a && (a.city || a.town || a.village); if (label && c) cities.set(label, c); };
+  G.cityOf = (label) => cities.get(label) || '';
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   G.mode = () => (CFG.geocoder && CFG.geocoder.apiKey ? 'typeahead' : 'submit');
   async function getJson(url, signal) {
@@ -29,7 +32,7 @@
       out = found ? [{ label: found.label, lat: found.lat, lng: found.lng, short: String(found.label).split(',')[0] }] : [];
     } else if (G.mode() === 'typeahead') {
       const j = await getJson(`https://api.geoapify.com/v1/geocode/autocomplete?text=${encodeURIComponent(q)}&limit=5&format=json&apiKey=${encodeURIComponent(CFG.geocoder.apiKey)}`, signal);
-      out = (j.results || []).map((r) => ({ label: r.formatted, lat: r.lat, lng: r.lon, short: r.city || r.suburb || r.name || String(r.formatted).split(',')[0] }));
+      out = (j.results || []).map((r) => (keepCity(r.formatted, r), { label: r.formatted, lat: r.lat, lng: r.lon, short: r.city || r.suburb || r.name || String(r.formatted).split(',')[0] }));
     } else {
       const wait = Math.max(0, 1100 - (Date.now() - lastNominatim)); if (wait) await sleep(wait); lastNominatim = Date.now();
       const j = await getJson(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=${encodeURIComponent(q)}`, signal);
@@ -43,8 +46,8 @@
     const found = await viaServer(`/map/reverse?lat=${lat}&lng=${lng}`);
     if (found) label = found.label;
     else try {
-      if (G.mode() === 'typeahead') { const j = await getJson(`https://api.geoapify.com/v1/geocode/reverse?lat=${lat}&lon=${lng}&format=json&apiKey=${encodeURIComponent(CFG.geocoder.apiKey)}`); label = j.results && j.results[0] && j.results[0].formatted; }
-      else { const wait = Math.max(0, 1100 - (Date.now() - lastNominatim)); if (wait) await sleep(wait); lastNominatim = Date.now(); const j = await getJson(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`); label = j && j.display_name; }
+      if (G.mode() === 'typeahead') { const j = await getJson(`https://api.geoapify.com/v1/geocode/reverse?lat=${lat}&lon=${lng}&format=json&apiKey=${encodeURIComponent(CFG.geocoder.apiKey)}`); label = j.results && j.results[0] && j.results[0].formatted; keepCity(label, j.results && j.results[0]); }
+      else { const wait = Math.max(0, 1100 - (Date.now() - lastNominatim)); if (wait) await sleep(wait); lastNominatim = Date.now(); const j = await getJson(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`); label = j && j.display_name; keepCity(label, j && j.address); }
     } catch { label = null; }
     if (label) cache.set(key, label); return label;
   };
