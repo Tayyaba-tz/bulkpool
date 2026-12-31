@@ -290,6 +290,12 @@
     ensureGroup(p); changed();
     return { pool: p, membership: m, updated };
   };
+  D.deletePool = async function (poolId) {
+    if (S.mode === 'guest') throw authRequired('manage your posts');
+    const p = sel.pool(poolId); if (!p || !sel.isMine(p)) throw validationError('You can only delete your own posts.');
+    if (live()) { await api.request('DELETE', `/pools/${encodeURIComponent(poolId)}`); await D.refresh(); return; }
+    S.pools = S.pools.filter((x) => x.id !== poolId); S.memberships = S.memberships.filter((x) => x.poolId !== poolId); changed();
+  };
   D.leavePool = async function (poolId) {
     if (S.mode === 'guest') throw authRequired('manage your orders');
     const p = sel.pool(poolId), m = sel.membership(poolId); if (!p || !m) throw validationError('This order could not be found.');

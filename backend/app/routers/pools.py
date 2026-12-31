@@ -20,6 +20,7 @@ from ..models import Conversation, ConversationMember, Membership, Pool, PoolAtt
 from ..schemas import JoinIn
 from ..security import current_user, optional_user
 from ..jobs.queue import enqueue
+from ..engagement.notify import create_notification
 from ..services.activity import record_event, record_moq_if_reached, write_audit
 from ..services.conversations import (
     get_or_create_organizer_direct,
@@ -57,14 +58,14 @@ def locked_pool(db: Session, pool_id: int):
         if db.get_bind().dialect.name != "sqlite":
             query = query.with_for_update()
         pool = query.first()
-        if not pool:
+        if not pool or pool.hidden:
             raise HTTPException(404, "Pool not found")
         yield pool
 
 
 def _require_pool(db: Session, pool_id: int) -> Pool:
     pool = db.get(Pool, pool_id)
-    if not pool:
+    if not pool or pool.hidden:  # hidden = deleted by the owner or removed by a moderator
         raise HTTPException(404, "Pool not found")
     return pool
 
@@ -248,6 +249,32 @@ def attachment_link(pool_id: int, attachment_id: int, request: Request,
     else:
         url = public_url(request, signed_path("GET", f"/files/{attachment.id}"))
     return {"url": url, "expiresIn": settings.signed_url_seconds}
+
+
+@router.delete("/pools/{pool_id}")
+def delete_pool(pool_id: int, request: Request, user=Depends(current_user), db: Session = Depends(get_db)):
+    with user_lock(db, user.id):
+        pool = _require_owner(db, pool_id, user)
+        members = db.query(Membership).filter(Membership.pool_id == pool_id).all()
+        others = [m.user_id for m in members if m.user_id != user.id]
+        if others and sum(m.quantity for m in members) >= pool.goal:
+            raise HTTPException(409, "Other members have joined and the MOQ is reached, so this post cannot be deleted.")
+        attachments = db.query(PoolAttachment).filter(PoolAttachment.pool_id == pool_id).all()
+        keys = [object_key(a) for a in attachments]
+        for item in [*attachments, *members]:
+            db.delete(item)
+        pool.hidden = True  # kept in the database for chat history and audit
+        pool.thumb = ""
+        for member_id in others:
+            create_notification(db, member_id, kind="pool_deleted", title=f"{pool.name} was deleted",
+                                body="The organizer deleted this post, so your order was removed.",
+                                dedupe_key=f"pool_deleted:{pool_id}")
+        write_audit(db, "pool.deleted", actor_id=user.id, entity_type="pool", entity_id=pool_id)
+        _pool_event(db, pool, "pool_updated", user.id)
+        db.commit()
+    delete_objects(keys)
+    get_hub(request).broadcaster.wake()
+    return {"message": "Post deleted"}
 
 
 @router.delete("/pools/{pool_id}/attachments/{attachment_id}")

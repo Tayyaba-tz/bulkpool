@@ -46,7 +46,7 @@
     const s = sel.status(p), own = sel.isMine(p), m = sel.membership(p.id), price = sel.estPrice(p), pc = sel.pct(p), left = sel.remaining(p);
     const tiers = [...(p.tiers || [])].sort((a, b) => a.minQty - b.minQty), act = (tiers.filter((t) => t.minQty <= p.qty).pop()) || null;
     const listed = (p.participants || []).reduce((n, x) => n + x.qty, 0), mine = m ? m.qty : own ? Math.max(0, p.qty - listed) : 0, others = Math.max(0, p.qty - listed - mine), otherCount = Math.max(0, (p.members || 0) - (p.participants || []).length - (m || own ? 1 : 0));
-    const joinBtn = own ? `<a class="btn btn-primary" href="#post?edit=${encodeURIComponent(p.id)}">${icon('edit')} Edit post</a>` : `<a class="btn btn-primary" href="#participate?id=${encodeURIComponent(p.id)}">${m ? 'Update participation' : `${icon('plus')} Join this pool`}</a>`;
+    const joinBtn = own ? `<a class="btn btn-primary" href="#post?edit=${encodeURIComponent(p.id)}">${icon('edit')} Edit post</a><button class="btn btn-outline" type="button" data-delete-post="${esc(p.id)}">${icon('trash')} Delete post</button>` : `<a class="btn btn-primary" href="#participate?id=${encodeURIComponent(p.id)}">${m ? 'Update participation' : `${icon('plus')} Join this pool`}</a>`;
     return `${ui.pageHead('ORDER DETAILS', p.name, `Pool ${p.id.toUpperCase()} · Supplier MOQ ${p.goal} units`, `<a class="btn btn-outline" href="#orders">${icon('back')} Back to orders</a>${joinBtn}`)}
 <div class="order-layout"><section class="card order-main"><div class="order-hero">${ui.thumb(p)}<div><h2>${esc(p.name)}</h2><p>${esc(p.subtitle || '')}</p><div class="order-tags">${ui.pill(s.label, s.cls)}<span class="loc-tag">${icon('pin')} ${esc(p.locationLabel || p.city)}</span>${p.link ? `<a class="loc-tag link" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">${icon('globe')} Product link</a>` : ''}</div></div></div>${p.description ? `<p class="order-desc">${esc(p.description)}</p>` : ''}
 <div class="stat-row"><div><span>Collective demand</span><strong>${p.qty} units</strong></div><div><span>Supplier MOQ</span><strong>${p.goal} units</strong></div><div><span>Bulk price est.</span><strong>${price != null ? U.money(price) + ' / unit' : 'Not provided'}</strong></div></div>
@@ -65,6 +65,15 @@ ${BP.isLive() && (m || own) && (p.attachments || []).length ? `<div class="attac
       if (dl) {
         try { const link = await D.attachmentLink(poolId, dl.dataset.download); location.assign(link.url); }
         catch (er) { ui.error(ui.friendlyError(er)); }
+        return;
+      }
+      const del = e.target.closest('[data-delete-post]');
+      if (del) {
+        const p = sel.pool(del.dataset.deletePost); if (!p) return;
+        if (!(await ui.confirm({ title: 'Delete this post?', danger: true, confirmLabel: 'Delete post', body: `<p><strong>${esc(p.name)}</strong> will be removed for everyone, including orders from anyone who joined. This cannot be undone.</p>` }))) return;
+        ui.busy(del, true, 'Deleting…');
+        try { await D.deletePool(p.id); ui.success('Your post was deleted.'); BP.go('#home'); }
+        catch (er) { ui.busy(del, false); ui.error(ui.friendlyError(er)); }
         return;
       }
       const rm = e.target.closest('[data-remove-attachment]');
